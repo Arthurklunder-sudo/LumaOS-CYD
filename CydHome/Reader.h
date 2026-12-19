@@ -5,7 +5,7 @@
 #include <functional>
 #include <memory>
 #include <algorithm>
-#include <esp32/rom/miniz.h>
+#include <miniz.h>
 
 class EpubReader {
   struct Item {String name; uint32_t offset, packed, size; uint16_t method, flags;};
