@@ -6,6 +6,7 @@
 #include <Preferences.h>
 #include <math.h>
 #include <vector>
+#include "Player.h"
 
 // ESP32-2432S028 2USB, ST7789 + resistive touch revision.
 constexpr int TFT_SCK=14,TFT_MISO=12,TFT_MOSI=13,TFT_CS=15,TFT_DC=2;
@@ -23,8 +24,10 @@ const int timeouts[]={0,30,60,120};
 unsigned long lastActivity=0;
 bool dimmed=false;
 int settingsPage=0;
-enum Page { HOME, SETTINGS, FILES, PREVIEW, INFO, CAL };
+enum Page { HOME, SETTINGS, FILES, PREVIEW, INFO, CAL, PLAYER };
 Page page=HOME;
+MusicEngine music;
+unsigned long lastPlayerRefresh=0;
 int calStep=0;
 struct Raw { int x,y; };
 Raw points[3];
@@ -54,31 +57,25 @@ void label(const String &s,int x,int y,int size,uint16_t color) {
   lcd.setTextSize(size); lcd.setTextColor(color); lcd.setCursor(x,y); lcd.print(s);
 }
 String clip(String s,int n) { if ((int)s.length()>n) return s.substring(0,n-2)+".."; return s; }
-// Low-amplitude sine wave on the ESP32 DAC, with a short fade at each end.
-const int8_t wave[32]={0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25,0,-25,-49,-71,-90,-106,-117,-125,-127,-125,-117,-106,-90,-71,-49,-25};
-void softTone(int hz, int durationMs, int amplitude) {
-  constexpr uint32_t sampleRate=20000;
-  uint32_t phase=0, step=(uint32_t)(((uint64_t)hz<<32)/sampleRate);
-  uint32_t start=micros();
-  int samples=durationMs*20;
-  for(int i=0;i<samples;i++) {
-    int envelope=min(1000,min(i*12,(samples-1-i)*8));
-    int value=128+(wave[phase>>27]*amplitude*envelope)/(127*1000);
-    dacWrite(AUDIO,(uint8_t)constrain(value,0,255));
-    phase+=step;
-    uint32_t elapsed=micros()-start, target=(i+1)*50;
-    if(elapsed<target) delayMicroseconds(target-elapsed);
-  }
-  dacWrite(AUDIO,128);
+void sound() { if(sounds && !music.playing) playUiTone(pitches[soundPreset],28); }
+void fitLabel(String s,int x,int y,int w,int size,uint16_t color) {
+  int n=w/(6*size);
+  if((int)s.length()>n) s=n>2?s.substring(0,n-2)+"..":"";
+  label(s,x,y,size,color);
 }
-void sound() { if(sounds) softTone(pitches[soundPreset],28,10); }
+void surface(int x,int y,int w,int h,int radius=9) {
+  lcd.fillRoundRect(x,y,w,h,radius,panel);
+  lcd.drawRoundRect(x,y,w,h,radius,muted);
+}
 void base(const String &title) {
   lcd.fillScreen(bg);
-  label("LUMAOS",12,7,1,muted);
-  label(title,12,23,2,fg);
-  lcd.drawFastHLine(0,47,320,panel);
+  surface(8,3,304,43,8);
+  label("LUMAOS",18,8,1,muted);
+  fitLabel(title,18,23,282,2,fg);
+  lcd.drawFastHLine(0,47,320,accent);
   lcd.fillRect(0,211,320,29,panel);
-  label("< Back",12,220,1,fg); label("Home",139,220,1,accent);
+  lcd.drawRoundRect(6,214,82,23,6,muted); lcd.drawRoundRect(115,214,90,23,6,muted);
+  label("< Back",22,222,1,fg); label("Home",148,222,1,accent);
 }
 void tile(int x,int y,int w,int h,const String &s) {
   lcd.fillRoundRect(x,y,w,h,9,panel); label(s,x+10,y+12,2,fg);
@@ -93,11 +90,56 @@ void icon(int x,int y,int kind) {
 }
 void home() {
   base("Startscherm");
-  label("Tik op een app",12,56,1,muted);
-  lcd.fillRoundRect(12,76,143,118,10,panel);
-  lcd.fillRoundRect(165,76,143,118,10,panel);
-  icon(25,90,0); icon(178,90,1);
-  label("Instellingen",22,151,2,fg); label("Bestanden",175,151,2,fg);
+  const char* names[]={"Instellingen","Bestanden","Muziek"};
+  for(int i=0;i<3;i++) {
+    int x=8+i*104;
+    surface(x,72,96,123);
+    lcd.fillRoundRect(x+25,84,46,43,10,bg);
+    if(i<2) icon(x+35,93,i);
+    else {
+      lcd.fillCircle(x+39,115,4,accent);lcd.fillCircle(x+55,110,4,accent);
+      lcd.drawLine(x+43,115,x+43,96,accent);lcd.drawLine(x+59,110,x+59,92,accent);
+      lcd.drawLine(x+43,96,x+59,92,accent);lcd.drawLine(x+43,99,x+59,95,accent);
+    }
+    fitLabel(names[i],x+5,145,86,1,fg);
+    if(i==2 && music.playing) fitLabel("Speelt",x+5,168,86,1,accent);
+  }
+  surface(8,50,304,16,5); fitLabel("Kies een app",15,54,290,1,muted);
+}
+void playerProgress() {
+  int percent=constrain(music.progress(),0,100);
+  lcd.fillRect(122,138,178,10,panel);
+  lcd.fillRoundRect(122,125,181,10,5,bg);
+  if(percent>0) lcd.fillRoundRect(122,125,max(4,181*percent/100),10,4,accent);
+  fitLabel(String(percent)+"%",122,139,60,1,muted);
+}
+void player() {
+  base("Muziek");
+  surface(8,53,304,99);
+  lcd.fillRoundRect(14,59,96,87,9,bg);
+  lcd.fillCircle(60,102,34,accent);
+  for(int r=9;r<32;r+=5) lcd.drawCircle(60,102,r,bg);
+  lcd.fillCircle(60,102,7,panel);lcd.fillCircle(60,102,2,fg);
+  String name=music.title();
+  if(name.length()) {
+    fitLabel(name.substring(0,min(28,(int)name.length())),122,68,178,1,fg);
+    if(name.length()>28) fitLabel(name.substring(28),122,81,178,1,fg);
+    fitLabel(String(music.playing?"Speelt":music.paused?"Gepauzeerd":"Geselecteerd")+" / "+String(music.volume)+"%",122,99,178,1,accent);
+    playerProgress();
+  } else {
+    fitLabel(music.error.length()?music.error:"Kies een MP3 of WAV",122,74,178,1,fg);
+    fitLabel("Via Bestanden",122,96,178,1,muted);
+  }
+  const char* captions[]={"Zachter","Vorige","", "Volgende","Harder"};
+  for(int i=0;i<5;i++) {
+    int x=8+i*61;
+    surface(x,157,59,47,7);
+    if(i==2) {
+      if(music.playing){lcd.fillRect(x+23,163,5,15,accent);lcd.fillRect(x+32,163,5,15,accent);}
+      else lcd.fillTriangle(x+25,163,x+25,179,x+39,171,accent);
+    } else fitLabel(i==0?"-":i==4?"+":i==1?"|<":">>",x+19,162,30,2,accent);
+    fitLabel(i==2?(music.playing?"Pauze":"Speel"):captions[i],x+5,186,49,1,fg);
+  }
 }
 void settings() {
   base("Instellingen");
@@ -106,18 +148,18 @@ void settings() {
     String vals[]={sounds?"Aan":"Uit",String(brightness)+"%",dark?"Donker":"Licht","Start",">"};
     for(int i=0;i<5;i++){
       int y=51+i*31;
-      lcd.fillRoundRect(8,y,304,28,5,panel);
-      label(names[i],17,y+7,2,fg);
-      label(vals[i],226,y+9,1,accent);
+      surface(8,y,304,28,5);
+      fitLabel(names[i],17,y+7,202,2,fg);
+      fitLabel(vals[i],226,y+9,78,1,accent);
     }
   } else {
     const char* names[]={"Toon kiezen","Geluid testen","Scherm uit na","Apparaatinfo","Vorige opties"};
     String vals[]={String(soundPreset+1), "Speel",timeoutSeconds?String(timeoutSeconds)+"s":"Nooit","Bekijk","<"};
     for(int i=0;i<5;i++){
       int y=51+i*31;
-      lcd.fillRoundRect(8,y,304,28,5,panel);
-      label(names[i],17,y+7,2,fg);
-      label(vals[i],226,y+9,1,accent);
+      surface(8,y,304,28,5);
+      fitLabel(names[i],17,y+7,202,2,fg);
+      fitLabel(vals[i],226,y+9,78,1,accent);
     }
   }
 }
@@ -139,17 +181,18 @@ void scan() {
 }
 void files() {
   base("Bestanden");
-  label(clip(folder,43),10,53,1,muted);
-  if(!card) { label("Geen SD - tik om te proberen",12,94,1,fg); return; }
-  if(countEntries==0) label("Map is leeg",12,90,2,muted);
+  surface(8,50,304,15,5);
+  fitLabel(folder,15,54,290,1,muted);
+  if(!card) { surface(8,76,304,44);fitLabel("Geen SD - tik om te proberen",18,92,280,1,fg); return; }
+  if(countEntries==0) {surface(8,76,304,44);fitLabel("Map is leeg",18,90,280,2,muted);}
   for(int i=0;i<ROWS && fileOffset+i<countEntries;i++) {
     Entry &e=entries[i]; int y=67+i*26;
-    lcd.fillRoundRect(8,y,304,24,4,panel);
-    label(e.dir?"DIR":"FILE",15,y+8,1,accent);
-    label(clip(e.name,37),48,y+6,1,fg);
+    surface(8,y,304,24,4);
+    label(e.dir?"MAP":music.isMusic(e.name)?"AUD":"FILE",15,y+8,1,accent);
+    fitLabel(e.name,48,y+6,255,1,fg);
   }
-  if(fileOffset>0) label("< Vorige",12,199,1,accent);
-  if(fileOffset+ROWS<countEntries) label("Volgende >",244,199,1,accent);
+  if(fileOffset>0) {lcd.drawRoundRect(8,196,74,14,4,muted);label("< Vorige",14,199,1,accent);}
+  if(fileOffset+ROWS<countEntries) {lcd.drawRoundRect(235,196,77,14,4,muted);label("Volgende >",242,199,1,accent);}
 }
 bool isText(String s) {
   s.toLowerCase(); return s.endsWith(".txt")||s.endsWith(".csv")||s.endsWith(".json")||s.endsWith(".md")||s.endsWith(".log")||s.endsWith(".ini");
@@ -172,26 +215,28 @@ void loadPreview() {
   nextPreview=f.position(); previewMore=f.available(); f.close();
 }
 void preview() {
-  base("Voorbeeld"); label(clip(basenameOnly(currentFile),45),10,52,1,muted);
+  base("Voorbeeld"); surface(8,50,304,16,5); fitLabel(basenameOnly(currentFile),15,54,290,1,muted);
+  surface(8,67,304,128,5);
   lcd.setTextSize(1); lcd.setTextColor(fg); lcd.setCursor(10,68);
   int col=0,row=0;
   for(unsigned i=0;i<previewText.length() && row<16;i++){
     char c=previewText[i]; if(c=='\n'){lcd.setCursor(10,68+(++row)*8); col=0; continue;}
     lcd.print(c); ++col;
   }
-  if(!previewHistory.empty()) label("< Vorige",12,199,1,accent);
-  if(previewMore) label("Volgende >",244,199,1,accent);
+  if(!previewHistory.empty()) {lcd.drawRoundRect(8,196,74,14,4,muted);label("< Vorige",14,199,1,accent);}
+  if(previewMore) {lcd.drawRoundRect(235,196,77,14,4,muted);label("Volgende >",242,199,1,accent);}
 }
 void info() {
   base("Apparaatinfo");
-  label("LumaOS 0.2.0",14,65,2,fg);
+  surface(8,53,304,150);
+  label("LumaOS 0.3.0",14,65,2,fg);
   label("ESP32 / 320 x 240",14,94,2,muted);
   label(card?"SD: aangesloten":"SD: niet beschikbaar",14,125,2,fg);
   label("SD vernieuwen",14,172,2,accent);
 }
 void calibrationScreen() {
-  lcd.fillScreen(bg); label("Touch kalibratie",12,12,2,fg);
-  label("Tik op het kruis",12,36,1,muted);
+  lcd.fillScreen(bg); surface(8,3,304,44,8); label("Touch kalibratie",16,9,2,fg);
+  label("Tik op het kruis",16,32,1,muted);
   const int xs[]={25,295,25}, ys[]={60,60,215};
   int x=xs[calStep], y=ys[calStep];
   lcd.drawCircle(x,y,9,accent); lcd.drawFastHLine(x-12,y,25,accent); lcd.drawFastVLine(x,y-12,25,accent);
@@ -199,7 +244,7 @@ void calibrationScreen() {
 void draw() {
   palette();
   switch(page){case HOME:home();break;case SETTINGS:settings();break;case FILES:files();break;
-    case PREVIEW:preview();break;case INFO:info();break;case CAL:calibrationScreen();break;}
+    case PLAYER:player();break;case PREVIEW:preview();break;case INFO:info();break;case CAL:calibrationScreen();break;}
 }
 int touchReadRaw(byte cmd) {
   digitalWrite(TCS,LOW);
@@ -256,8 +301,15 @@ void handle(int x,int y,Raw r) {
     draw(); return;
   }
   if(page==HOME && y>=76 && y<=194) {
-    if(x>=12 && x<=155) {page=SETTINGS;settingsPage=0;}
-    else if(x>=165 && x<=308){page=FILES;folder="/";fileOffset=0;if(!card) mountCard();scan();}
+    if(x>=8 && x<104) {page=SETTINGS;settingsPage=0;}
+    else if(x>=112 && x<208){page=FILES;folder="/";fileOffset=0;if(!card) mountCard();scan();}
+    else if(x>=216 && x<=312){
+      page=PLAYER;
+      if(music.tracks.empty() && card){
+        File d=SD.open("/Music");bool hasDir=d && d.isDirectory();if(d)d.close();
+        music.playlist(hasDir?"/Music":"/");
+      }
+    }
   } else if(page==SETTINGS && y>=51 && y<206) {
     int row=(y-51)/31;
     if(settingsPage==0) {
@@ -268,7 +320,7 @@ void handle(int x,int y,Raw r) {
       if(row==4) settingsPage=1;
     } else {
       if(row==0){soundPreset=(soundPreset+1)%3;prefs.putInt("pitch",soundPreset);}
-      if(row==1) softTone(pitches[soundPreset],140,10);
+      if(row==1 && !music.playing) playUiTone(pitches[soundPreset],140);
       if(row==2){
         int i=0;while(i<3 && timeouts[i]!=timeoutSeconds) i++;
         timeoutSeconds=timeouts[(i+1)%4];prefs.putInt("timeout",timeoutSeconds);
@@ -288,10 +340,18 @@ void handle(int x,int y,Raw r) {
       if(i<countEntries) {
         String p=fullPath(entries[i-fileOffset].name);
         if(entries[i-fileOffset].dir){folder=p;fileOffset=0;scan();}
+        else if(music.isMusic(p)){music.playlist(folder,p);if(!music.tracks.empty()) music.start(music.index);page=PLAYER;}
         else if(isText(p)){currentFile=p;previewOffset=0;previewHistory.clear();loadPreview();page=PREVIEW;}
         else {currentFile=p;previewText="Geen tekstvoorbeeld voor dit bestand.";previewHistory.clear();previewMore=false;page=PREVIEW;}
       }
     }
+  } else if(page==PLAYER && y>=157 && y<205) {
+    if(x>=8 && x<67) music.setVolume(music.volume-10);
+    else if(x>=69 && x<128) music.skip(-1);
+    else if(x>=130 && x<189) music.toggle();
+    else if(x>=191 && x<250) music.skip(1);
+    else if(x>=252 && x<312) music.setVolume(music.volume+10);
+    prefs.putInt("volume",music.volume);
   } else if(page==PREVIEW && y>=195 && y<211 && isText(currentFile)) {
     if(x<105 && !previewHistory.empty()) {previewOffset=previewHistory.back();previewHistory.pop_back();}
     else if(x>215 && previewMore) {previewHistory.push_back(previewOffset);previewOffset=nextPreview;}
@@ -302,20 +362,27 @@ void handle(int x,int y,Raw r) {
 void setup() {
   pinMode(BL,OUTPUT); pinMode(TCS,OUTPUT);digitalWrite(TCS,HIGH);
   pinMode(TC,OUTPUT);digitalWrite(TC,LOW);pinMode(TI,OUTPUT);pinMode(TO,INPUT);pinMode(IRQ,INPUT);
-  dacWrite(AUDIO,128);
+  pinMode(AUDIO,OUTPUT);digitalWrite(AUDIO,LOW);
   prefs.begin("cydhome",false);
   dark=prefs.getBool("dark",true);sounds=prefs.getBool("sound",true);
   soundPreset=constrain(prefs.getInt("pitch",0),0,2);
   timeoutSeconds=prefs.getInt("timeout",0);
+  music.setVolume(prefs.getInt("volume",55));
   brightness=prefs.getInt("bright",75); analogWrite(BL,brightness*255/100);
   calibrated=prefs.getBool("cal",false);
   ax=prefs.getFloat("ax");ay=prefs.getFloat("ay");ac=prefs.getFloat("ac");
   bx=prefs.getFloat("bx");by=prefs.getFloat("by");bc=prefs.getFloat("bc");
+  lcd.setTextWrap(false);
   lcdBus.begin(TFT_SCK,TFT_MISO,TFT_MOSI,TFT_CS); lcd.init(240,320);lcd.setRotation(1);lcd.invertDisplay(true);
   cardBus.begin(SD_SCK,SD_MISO,SD_MOSI,SD_CS);mountCard();
   if(!calibrated){page=CAL;calStep=0;} draw();
 }
 void loop() {
+  if(music.pump() && page==PLAYER) draw();
+  if(page==PLAYER && millis()-lastPlayerRefresh>700) {
+    lastPlayerRefresh=millis();
+    if(music.title().length()) playerProgress();
+  }
   Raw r; bool down=rawTouch(r);
   if(dimmed && down) {analogWrite(BL,brightness*255/100);dimmed=false;lastActivity=millis();lastDown=true;delay(12);return;}
   if(down) lastActivity=millis();
@@ -328,6 +395,6 @@ void loop() {
     int y=calibrated?(int)(bx*r.x+by*r.y+bc):0;
     handle(constrain(x,0,319),constrain(y,0,239),r);
   }
-  lastDown=down; delay(12);
+  lastDown=down; delay(music.playing?1:12);
 }
 
