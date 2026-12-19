@@ -614,7 +614,7 @@ void handle(int x,int y,Raw r) {
 }
 void setup() {
   pinMode(BL,OUTPUT); pinMode(TCS,OUTPUT);digitalWrite(TCS,HIGH);
-  pinMode(TC,OUTPUT);digitalWrite(TC,LOW);pinMode(TI,OUTPUT);pinMode(TO,AwaitTap);pinMode(IRQ,AwaitTap);
+  pinMode(TC,OUTPUT);digitalWrite(TC,LOW);pinMode(TI,OUTPUT);pinMode(TO,INPUT);pinMode(IRQ,INPUT);
   pinMode(AUDIO,OUTPUT);digitalWrite(AUDIO,LOW);
   prefs.begin("cydhome",false);
   music.begin();
