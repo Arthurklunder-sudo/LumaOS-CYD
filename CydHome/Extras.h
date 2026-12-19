@@ -45,7 +45,7 @@ public:
 
 class MemoryGame {
 public:
-  enum State {IDLE,SHOW,INPUT,LOST,WON};
+  enum State {IDLE,SHOW,AwaitTap,LOST,WON};
   State state=IDLE;
   int seq[12],length=0,position=0,flash=-1,step=0;
   uint32_t since=0;
@@ -58,14 +58,14 @@ public:
     if(state!=SHOW)return false;
     uint32_t elapsed=millis()-since;
     if(flash<0 && elapsed>=180){
-      if(step>=length){state=INPUT;position=0;return true;}
+      if(step>=length){state=AwaitTap;position=0;return true;}
       flash=seq[step];since=millis();return true;
     }
     if(flash>=0 && elapsed>=450){flash=-1;step++;since=millis();return true;}
     return false;
   }
   void tap(int pad){
-    if(state!=INPUT)return;
+    if(state!=AwaitTap)return;
     if(seq[position]!=pad){state=LOST;flash=-1;return;}
     if(++position>=length)addRound();
   }
