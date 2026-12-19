@@ -61,3 +61,5 @@ jobs:
 # Rebuild with ESP-IDF 5.5 miniz header.
 
 # Rebuild after ESP32 GPIO name fix
+
+# Rebuild with GPIO input constants restored
