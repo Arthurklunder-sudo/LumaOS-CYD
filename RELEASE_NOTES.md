@@ -1,14 +1,14 @@
-# LumaOS-CYD v0.4.0 — Plasma and Reader
-Experimental firmware for the ESP32-2432S028 2USB with ST7789 and resistive touch.
+# LumaOS-CYD v0.5.0 — Games and Audio
+Experimental ESP32-2432S028 2USB ST7789 release.
 
-- Plasma-inspired blue desktop, rounded panels and highlights
-- Display inversion defaults off and can be toggled in Settings > More options > Screen colors
-- EPUB reader for /epub, with chapter order, page navigation, text size and last reading position
-- Quieter two-note menu sound
-- Reduced music output level and reset of the volume setting to a lower default
+- Music decoding and DAC output run on a dedicated task, separate from display rendering.
+- Larger audio buffers and adjustable music gain limit, default 8%.
+- Settings can create /Music, /epub, /Documents, /Pictures and /Games on the SD card.
+- Stopwatch with laps, accent color studio, Snake and a memory game.
+- Two-page Plasma desktop launcher and adjustable game speed.
 
-The reader displays reflowable text. Images, complex layouts, DRM and ZIP64 are not supported. Books must use standard stored or deflate ZIP entries. The firmware has not been tested on physical hardware.
+Open the second desktop page using the button in the top-right corner. Create folders under Instellingen > Meer opties > Schermkleuren > SD-mappen maken.
 
-[Web flash](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.4.0)
+[Web flash](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.5.0)
 
-Flashing replaces the existing firmware. Back up data first.
+Physical audio and touch testing is still needed. Flashing replaces existing firmware.
