@@ -1,14 +1,12 @@
-# LumaOS-CYD
+# LumaOS-CYD v0.2.0 — 2USB
+Experimental firmware for the ESP32-2432S028 with two USB ports, ST7789 display and resistive touch.
 
-First experimental release for the original ESP32-2432S028R with resistive touch.
+- ST7789 display initialization for the common 2USB revision
+- Softer, short sine-wave menu sounds with fades
+- Existing settings and read-only SD browser retained
 
-- Android-inspired home screen
-- Settings for brightness, theme, sounds and screen timeout
-- SD card browser and text preview
-- Touch calibration and speaker tones
+Some 2USB batches use ILI9341. For those boards, use the [v0.1.0 release](https://github.com/Arthurklunder-sudo/LumaOS-CYD/releases/tag/v0.1.0). Physical hardware testing is still needed.
 
-The firmware has not been tested on physical hardware. Other CYD revisions may require changes.
+[Web flash](https://arthurklunder-sudo.github.io/LumaOS-CYD/)
 
-Web installer: https://arthurklunder-sudo.github.io/LumaOS-CYD/
-
-Installation replaces the existing firmware. Back up any data you need before flashing.
+Flashing replaces existing firmware. Back up your data first.
