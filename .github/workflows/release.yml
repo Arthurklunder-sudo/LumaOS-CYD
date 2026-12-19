@@ -59,3 +59,5 @@ jobs:
         uses: actions/deploy-pages@v4
 
 # Rebuild with ESP-IDF 5.5 miniz header.
+
+# Rebuild after ESP32 GPIO name fix
