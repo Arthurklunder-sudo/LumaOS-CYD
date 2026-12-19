@@ -9,6 +9,7 @@
 #include <utility>
 #include "Player.h"
 #include "Reader.h"
+#include "Extras.h"
 
 // ESP32-2432S028 2USB, ST7789 + resistive touch revision.
 constexpr int TFT_SCK=14,TFT_MISO=12,TFT_MOSI=13,TFT_CS=15,TFT_DC=2;
@@ -26,10 +27,18 @@ const int timeouts[]={0,30,60,120};
 unsigned long lastActivity=0;
 bool dimmed=false;
 int settingsPage=0;
-enum Page { HOME, SETTINGS, FILES, PREVIEW, INFO, CAL, PLAYER, BOOKS, READER };
+enum Page { HOME, SETTINGS, FILES, PREVIEW, INFO, CAL, PLAYER, BOOKS, READER, WATCH, COLORS, SNAKE, MEMORY };
 Page page=HOME;
 MusicEngine music;
 EpubReader reader;
+SnakeGame snake;
+MemoryGame memoryGame;
+Watch watch;
+int homePage=0, accentIndex=0, gainIndex=0, speedIndex=1;
+const int gainLimits[]={8,15,25}, speeds[]={220,160,105};
+String folderStatus="Maak";
+int memoryTap=-1;
+uint32_t memoryTapUntil=0, lastWatchDraw=0;
 std::vector<String> bookFiles;
 int bookOffset=0, readerSize=1;
 String bookPath;
@@ -65,7 +74,9 @@ uint16_t blend565(uint16_t a,uint16_t b,int t) {
 void palette() {
   bg=dark?0x1124:0xE71F; panel=dark?0x2149:0xFFDF;
   fg=dark?0xFFFF:0x1085; muted=dark?0xB6DA:0x4A6C;
-  accent=dark?0x3D77:0x035A; edge=dark?0x426C:0xA55B;
+  const uint16_t da[]={0x3D77,0x52B5,0xA45F,0x35D0,0xF48A,0xF2D7};
+  const uint16_t la[]={0x035A,0x324E,0x683A,0x056B,0xA980,0xA226};
+  accent=dark?da[accentIndex]:la[accentIndex]; edge=dark?0x426C:0xA55B;
 }
 void desktop() {
   uint16_t top=dark?0x1950:0xE71F, bottom=dark?0x0883:0xC75F;
@@ -109,24 +120,28 @@ void icon(int x,int y,int kind) {
 }
 void home() {
   base("Plasma desktop");
-  const char* names[]={"Instellingen","Bestanden","Muziek","E-reader"};
-  const char* hints[]={"Systeem","SD-kaart","Speler","EPUB"};
-  for(int i=0;i<4;i++) {
-    int x=8+(i%2)*156,y=55+(i/2)*72;
-    surface(x,y,148,66,12);
-    lcd.fillRoundRect(x+8,y+10,38,44,9,bg);
-    if(i<2) icon(x+14,y+19,i);
+  surface(241,8,65,30,7);fitLabel(homePage?"< 2/2":"1/2 >",249,19,51,1,accent);
+  const char* names[]={"Instellingen","Bestanden","Muziek","E-reader","Stopwatch","Kleurstudio","Snake","Geheugen"};
+  const char* hints[]={"Systeem","SD-kaart","Speler","EPUB","Tijd","Thema","Spel","Spel"};
+  for(int j=0;j<4;j++){
+    int i=homePage*4+j,x=8+(j%2)*156,y=55+(j/2)*72;
+    surface(x,y,148,66,12);lcd.fillRoundRect(x+8,y+10,38,44,9,bg);
+    if(i<2)icon(x+14,y+19,i);
     else if(i==2){
       lcd.fillCircle(x+19,y+42,4,accent);lcd.fillCircle(x+34,y+37,4,accent);
       lcd.drawLine(x+23,y+42,x+23,y+21,accent);lcd.drawLine(x+38,y+37,x+38,y+18,accent);
       lcd.drawLine(x+23,y+21,x+38,y+18,accent);
-    } else {
-      lcd.drawRoundRect(x+15,y+18,24,27,3,accent);
-      lcd.drawFastVLine(x+20,y+19,24,accent);
-      lcd.drawFastHLine(x+24,y+25,11,accent);lcd.drawFastHLine(x+24,y+29,11,accent);
-    }
-    fitLabel(names[i],x+51,y+20,91,1,fg);
-    fitLabel(hints[i],x+51,y+35,91,1,accent);
+    }else if(i==3){
+      lcd.drawRoundRect(x+15,y+18,24,27,3,accent);lcd.drawFastVLine(x+20,y+19,24,accent);
+      lcd.drawFastHLine(x+24,y+25,11,accent);
+    }else if(i==4){
+      lcd.drawCircle(x+27,y+32,12,accent);lcd.drawLine(x+27,y+32,x+27,y+23,accent);
+      lcd.drawLine(x+27,y+32,x+34,y+35,accent);
+    }else if(i==5){
+      lcd.fillCircle(x+20,y+25,5,accent);lcd.fillCircle(x+33,y+25,5,0xFBE0);lcd.fillCircle(x+26,y+39,5,0xF81F);
+    }else if(i==6){for(int k=0;k<4;k++)lcd.fillRoundRect(x+13+k*7,y+29-(k%2)*6,8,8,2,accent);}
+    else {for(int k=0;k<4;k++)lcd.fillRoundRect(x+15+(k%2)*13,y+18+(k/2)*13,10,10,3,accent);}
+    fitLabel(names[i],x+51,y+20,91,1,fg);fitLabel(hints[i],x+51,y+35,91,1,accent);
   }
 }
 void playerProgress() {
@@ -169,19 +184,28 @@ void settings() {
   const char* names[3][5]={
     {"Geluid","Helderheid","Thema","Touch kalibreren","Meer opties"},
     {"Toon kiezen","Geluid testen","Scherm uit na","Apparaatinfo","Schermkleuren"},
-    {"Kleurinversie","Terug naar opties","","",""}
+    {"Kleurinversie","SD-mappen maken","Muziekgrens","Spelsnelheid","Terug naar opties"}
   };
   String vals[3][5]={
     {sounds?"Aan":"Uit",String(brightness)+"%",dark?"Donker":"Licht","Start",">"},
     {String(soundPreset+1),"Speel",timeoutSeconds?String(timeoutSeconds)+"s":"Nooit","Bekijk",">"},
-    {inverted?"Aan":"Uit","<","","",""}
+    {inverted?"Aan":"Uit",folderStatus,String(gainLimits[gainIndex])+"%",speedIndex==0?"Rustig":speedIndex==1?"Normaal":"Snel","<"}
   };
-  for(int i=0;i<5;i++) if(names[settingsPage][i][0]){
-    int y=51+i*31;
-    surface(8,y,304,28,5);
+  for(int i=0;i<5;i++){
+    int y=51+i*31;surface(8,y,304,28,5);
     fitLabel(names[settingsPage][i],17,y+7,202,2,fg);
     fitLabel(vals[settingsPage][i],226,y+9,78,1,accent);
   }
+}
+void makeFolders(){
+  if(!card){folderStatus="Geen SD";return;}
+  const char* dirs[]={"/Music","/epub","/Documents","/Pictures","/Games"};
+  int ok=0;
+  for(const char* d:dirs){
+    if(!SD.exists(d))SD.mkdir(d);
+    File f=SD.open(d);if(f && f.isDirectory())ok++;if(f)f.close();
+  }
+  folderStatus=String(ok)+"/5 klaar";
 }
 String fullPath(const String &name) { return folder=="/"?"/"+name:folder+"/"+name; }
 String basenameOnly(String s) { int p=s.lastIndexOf('/'); return p>=0?s.substring(p+1):s; }
@@ -348,10 +372,82 @@ void reading() {
     int x=8+i*104;surface(x,188,96,20,5);fitLabel(buttons[i],x+7,194,82,1,accent);
   }
 }
+void watchDisplay(){
+  lcd.fillRect(18,69,284,53,panel);
+  uint32_t ms=watch.elapsed();
+  char t[16];snprintf(t,sizeof(t),"%02lu:%02lu.%02lu",
+    (unsigned long)(ms/60000%100),(unsigned long)(ms/1000%60),(unsigned long)(ms/10%100));
+  label(t,88,80,3,fg);
+}
+void watchScreen(){
+  base("Stopwatch");surface(8,54,304,72);
+  watchDisplay();
+  const char* b[]={watch.running?"Pauze":"Start","Ronde","Reset"};
+  for(int i=0;i<3;i++){int x=8+i*104;surface(x,132,96,30,7);fitLabel(b[i],x+12,143,78,1,accent);}
+  surface(8,168,304,36,7);
+  if(watch.laps.empty())fitLabel("Nog geen rondes",18,181,280,1,muted);
+  for(size_t i=0;i<watch.laps.size();i++){
+    uint32_t ms=watch.laps[i];char t[20];
+    snprintf(t,sizeof(t),"%lu: %lu.%02lu",(unsigned long)(i+1),(unsigned long)(ms/1000),(unsigned long)(ms/10%100));
+    fitLabel(t,16+i*98,182,90,1,fg);
+  }
+}
+void colorsScreen(){
+  base("Kleurstudio");
+  const uint16_t colors[]={0x3D77,0x52B5,0xA45F,0x35D0,0xF48A,0xF2D7};
+  const char* names[]={"Oceaan","IJs","Violet","Munt","Amber","Roos"};
+  for(int i=0;i<6;i++){
+    int x=8+(i%3)*104,y=55+(i/3)*53;
+    surface(x,y,96,47,8);lcd.fillCircle(x+17,y+22,9,colors[i]);
+    if(i==accentIndex)lcd.drawCircle(x+17,y+22,12,accent);
+    fitLabel(names[i],x+34,y+18,58,1,fg);
+  }
+  surface(8,165,304,39,8);fitLabel("Voorbeeld",18,179,98,1,muted);
+  lcd.fillRoundRect(124,173,174,23,8,accent);
+  fitLabel("Accentkleur",134,181,156,1,dark?bg:0xFFFF);
+}
+void snakeBoard(){
+  const int ox=8,oy=54,cell=12;
+  lcd.fillRoundRect(ox,oy,192,120,5,bg);
+  for(int y=0;y<10;y++)for(int x=0;x<16;x++)
+    if((x+y)%2==0)lcd.fillRect(ox+x*cell+1,oy+y*cell+1,10,10,panel);
+  int f=snake.food;
+  lcd.fillCircle(ox+(f%16)*cell+6,oy+(f/16)*cell+6,4,0xF986);
+  for(int i=snake.len-1;i>=0;i--){
+    int c=snake.cells[i];
+    lcd.fillRoundRect(ox+(c%16)*cell+1,oy+(c/16)*cell+1,10,10,3,i==0?fg:accent);
+  }
+  surface(8,179,192,26,6);
+  fitLabel(String("Score ")+snake.score+(snake.over?"  Game over":snake.running?"  Speelt":"  Pauze"),16,188,177,1,fg);
+}
+void snakeScreen(){
+  base("Snake");snakeBoard();
+  const int xs[]={244,210,244,278},ys[]={65,99,133,99};
+  const char* labels[]={"^","<","v",">"};
+  for(int i=0;i<4;i++){surface(xs[i],ys[i],32,32,7);fitLabel(labels[i],xs[i]+12,ys[i]+11,18,1,accent);}
+  surface(210,181,100,24,6);fitLabel(snake.running?"Pauze":"Start",226,189,70,1,accent);
+}
+void memoryPads(){
+  const uint16_t colors[]={0x3D77,0x35D0,0xF48A,0xA45F};
+  for(int i=0;i<4;i++){
+    int x=8+(i%2)*156,y=55+(i/2)*65;
+    surface(x,y,148,59,10);
+    bool lit=memoryGame.flash==i || (memoryTap==i && (int32_t)(memoryTapUntil-millis())>0);
+    lcd.fillRoundRect(x+5,y+5,138,49,8,lit?colors[i]:blend565(panel,colors[i],35));
+    fitLabel(String(i+1),x+66,y+22,22,1,lit?0xFFFF:fg);
+  }
+  surface(8,187,194,18,5);
+  const char* status=memoryGame.state==MemoryGame::SHOW?"Kijk en onthoud":memoryGame.state==MemoryGame::INPUT?"Herhaal":memoryGame.state==MemoryGame::LOST?"Helaas, probeer opnieuw":memoryGame.state==MemoryGame::WON?"Gewonnen!":"Start het spel";
+  fitLabel(status,15,192,180,1,fg);
+}
+void memoryScreen(){
+  base("Geheugenspel");memoryPads();
+  surface(210,187,102,18,5);fitLabel("Nieuw spel",220,192,85,1,accent);
+}
 void draw() {
   palette();
   switch(page){case HOME:home();break;case SETTINGS:settings();break;case FILES:files();break;
-    case BOOKS:books();break;case READER:reading();break;case PLAYER:player();break;case PREVIEW:preview();break;case INFO:info();break;case CAL:calibrationScreen();break;}
+    case WATCH:watchScreen();break;case COLORS:colorsScreen();break;case SNAKE:snakeScreen();break;case MEMORY:memoryScreen();break;case BOOKS:books();break;case READER:reading();break;case PLAYER:player();break;case PREVIEW:preview();break;case INFO:info();break;case CAL:calibrationScreen();break;}
 }
 int touchReadRaw(byte cmd) {
   digitalWrite(TCS,LOW);
@@ -396,7 +492,10 @@ void handle(int x,int y,Raw r) {
     if(calStep==3){solveCal();page=calibrated?SETTINGS:CAL;calStep=0;}
     draw(); return;
   }
+  if(page==HOME && y<47 && x>=238){homePage=1-homePage;draw();return;}
   if(y>=211) {
+    if(page==SNAKE)snake.running=false;
+    if(page==MEMORY){memoryGame.state=MemoryGame::IDLE;memoryTap=-1;}
     if(x>=108 && x<=210) page=HOME;
     else if(x<105) {
       if(page==PREVIEW) page=FILES;
@@ -409,7 +508,7 @@ void handle(int x,int y,Raw r) {
     draw(); return;
   }
   if(page==HOME && y>=55 && y<193) {
-    int col=x<156?0:1, row=y<121?0:1, app=row*2+col;
+    int col=x<156?0:1,row=y<121?0:1,app=homePage*4+row*2+col;
     if(app==0){page=SETTINGS;settingsPage=0;}
     if(app==1){page=FILES;folder="/";fileOffset=0;if(!card)mountCard();scan();}
     if(app==2){
@@ -420,6 +519,10 @@ void handle(int x,int y,Raw r) {
       }
     }
     if(app==3){scanBooks();page=BOOKS;}
+    if(app==4)page=WATCH;
+    if(app==5)page=COLORS;
+    if(app==6){snake.reset();page=SNAKE;}
+    if(app==7){memoryGame.state=MemoryGame::IDLE;memoryGame.flash=-1;memoryTap=-1;page=MEMORY;}
   } else if(page==SETTINGS && y>=51 && y<206) {
     int row=(y-51)/31;
     if(settingsPage==0) {
@@ -439,7 +542,29 @@ void handle(int x,int y,Raw r) {
       if(row==4)settingsPage=2;
     } else {
       if(row==0){inverted=!inverted;lcd.invertDisplay(inverted);prefs.putBool("invert",inverted);}
-      if(row==1)settingsPage=1;
+      if(row==1)makeFolders();
+      if(row==2){gainIndex=(gainIndex+1)%3;music.setLimit(gainLimits[gainIndex]);prefs.putInt("gainIdx",gainIndex);}
+      if(row==3){speedIndex=(speedIndex+1)%3;prefs.putInt("speedIdx",speedIndex);}
+      if(row==4)settingsPage=1;
+    }
+  } else if(page==WATCH && y>=132 && y<163){
+    if(x<105)watch.toggle();else if(x<210)watch.lap();else watch.reset();
+  } else if(page==COLORS && y>=55 && y<155){
+    int col=constrain((x-8)/104,0,2),row=constrain((y-55)/53,0,1);
+    accentIndex=row*3+col;prefs.putInt("accentIdx",accentIndex);palette();
+  } else if(page==SNAKE){
+    if(y>=181 && x>=210) {if(snake.running)snake.running=false;else snake.start();}
+    else if(x>=244 && x<276 && y>=65 && y<97)snake.turn(0);
+    else if(x>=278 && x<310 && y>=99 && y<131)snake.turn(1);
+    else if(x>=244 && x<276 && y>=133 && y<165)snake.turn(2);
+    else if(x>=210 && x<242 && y>=99 && y<131)snake.turn(3);
+  } else if(page==MEMORY){
+    if(y>=187 && x>=210){memoryGame.start();memoryTap=-1;}
+    else if(y>=55 && y<179){
+      int pad=(y>=120?2:0)+(x>=156?1:0);
+      if(memoryGame.state==MemoryGame::INPUT){
+        memoryGame.tap(pad);memoryTap=pad;memoryTapUntil=millis()+180;
+      }
     }
   } else if(page==BOOKS){
     if(y>=67 && y<197){
@@ -492,6 +617,12 @@ void setup() {
   pinMode(TC,OUTPUT);digitalWrite(TC,LOW);pinMode(TI,OUTPUT);pinMode(TO,INPUT);pinMode(IRQ,INPUT);
   pinMode(AUDIO,OUTPUT);digitalWrite(AUDIO,LOW);
   prefs.begin("cydhome",false);
+  music.begin();
+  accentIndex=constrain(prefs.getInt("accentIdx",0),0,5);
+  gainIndex=constrain(prefs.getInt("gainIdx",0),0,2);
+  speedIndex=constrain(prefs.getInt("speedIdx",1),0,2);
+  music.setLimit(gainLimits[gainIndex]);
+  randomSeed(micros());
   dark=prefs.getBool("dark",true);sounds=prefs.getBool("sound",true);
   soundPreset=constrain(prefs.getInt("pitch",0),0,2);
   timeoutSeconds=prefs.getInt("timeout",0);
@@ -511,6 +642,15 @@ void loop() {
   if(page==PLAYER && millis()-lastPlayerRefresh>700) {
     lastPlayerRefresh=millis();
     if(music.title().length()) playerProgress();
+  }
+  if(page==SNAKE && snake.tick(speeds[speedIndex])) {if(snake.over)snakeScreen();else snakeBoard();}
+  if(page==MEMORY){
+    bool changed=memoryGame.tick();
+    if(memoryTap>=0 && (int32_t)(millis()-memoryTapUntil)>=0){memoryTap=-1;changed=true;}
+    if(changed)memoryPads();
+  }
+  if(page==WATCH && millis()-lastWatchDraw>=100){
+    lastWatchDraw=millis();watchDisplay();
   }
   Raw r; bool down=rawTouch(r);
   if(dimmed && down) {analogWrite(BL,brightness*255/100);dimmed=false;lastActivity=millis();lastDown=true;delay(12);return;}
