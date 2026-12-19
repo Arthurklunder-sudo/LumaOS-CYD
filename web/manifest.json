@@ -1,6 +1,6 @@
 {
-  "name": "LumaOS-CYD",
-  "version": "0.1.0",
+  "name": "LumaOS-CYD 2USB",
+  "version": "0.2.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
