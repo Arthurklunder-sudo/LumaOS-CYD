@@ -1,12 +1,15 @@
-# LumaOS-CYD v0.2.0 — 2USB
-Experimental firmware for the ESP32-2432S028 with two USB ports, ST7789 display and resistive touch.
+# LumaOS-CYD v0.3.0 — Music
+Experimental release for the ESP32-2432S028 2USB with ST7789 and resistive touch.
 
-- ST7789 display initialization for the common 2USB revision
-- Softer, short sine-wave menu sounds with fades
-- Existing settings and read-only SD browser retained
+- Text is clipped to its cards and buttons.
+- The speaker GPIO is held low when audio is idle.
+- Music app with MP3 and PCM WAV playback from microSD.
+- Tap a music file in the file browser to play it.
+- Play/pause, previous/next and volume controls.
+- Updated rounded cards and record artwork.
 
-Some 2USB batches use ILI9341. For those boards, use the [v0.1.0 release](https://github.com/Arthurklunder-sudo/LumaOS-CYD/releases/tag/v0.1.0). Physical hardware testing is still needed.
+[Web flash](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.3.0)
 
-[Web flash](https://arthurklunder-sudo.github.io/LumaOS-CYD/)
+Flashing replaces existing firmware. Hardware playback and noise reduction have not been tested on a physical board. Some 2USB boards use ILI9341; use the earlier release for those.
 
-Flashing replaces existing firmware. Back up your data first.
+Audio decoding uses ESP8266Audio (GPL-3.0).
