@@ -437,7 +437,7 @@ void memoryPads(){
     fitLabel(String(i+1),x+66,y+22,22,1,lit?0xFFFF:fg);
   }
   surface(8,187,194,18,5);
-  const char* status=memoryGame.state==MemoryGame::SHOW?"Kijk en onthoud":memoryGame.state==MemoryGame::INPUT?"Herhaal":memoryGame.state==MemoryGame::LOST?"Helaas, probeer opnieuw":memoryGame.state==MemoryGame::WON?"Gewonnen!":"Start het spel";
+  const char* status=memoryGame.state==MemoryGame::SHOW?"Kijk en onthoud":memoryGame.state==MemoryGame::AwaitTap?"Herhaal":memoryGame.state==MemoryGame::LOST?"Helaas, probeer opnieuw":memoryGame.state==MemoryGame::WON?"Gewonnen!":"Start het spel";
   fitLabel(status,15,192,180,1,fg);
 }
 void memoryScreen(){
@@ -562,7 +562,7 @@ void handle(int x,int y,Raw r) {
     if(y>=187 && x>=210){memoryGame.start();memoryTap=-1;}
     else if(y>=55 && y<179){
       int pad=(y>=120?2:0)+(x>=156?1:0);
-      if(memoryGame.state==MemoryGame::INPUT){
+      if(memoryGame.state==MemoryGame::AwaitTap){
         memoryGame.tap(pad);memoryTap=pad;memoryTapUntil=millis()+180;
       }
     }
@@ -614,7 +614,7 @@ void handle(int x,int y,Raw r) {
 }
 void setup() {
   pinMode(BL,OUTPUT); pinMode(TCS,OUTPUT);digitalWrite(TCS,HIGH);
-  pinMode(TC,OUTPUT);digitalWrite(TC,LOW);pinMode(TI,OUTPUT);pinMode(TO,INPUT);pinMode(IRQ,INPUT);
+  pinMode(TC,OUTPUT);digitalWrite(TC,LOW);pinMode(TI,OUTPUT);pinMode(TO,AwaitTap);pinMode(IRQ,AwaitTap);
   pinMode(AUDIO,OUTPUT);digitalWrite(AUDIO,LOW);
   prefs.begin("cydhome",false);
   music.begin();
