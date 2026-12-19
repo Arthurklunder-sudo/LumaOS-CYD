@@ -22,6 +22,13 @@ public:
   int bandHeight() const {return capacity;}
   void band(int y,int h){top=y;rows=h;}
   uint16_t *data(){return pixels;}
+  void blit(int x,int y,int w,int h,const uint16_t *src){
+    if(!src || w<=0 || h<=0)return;
+    int x0=max(0,x),x1=min(320,x+w),y0=max(top,y),y1=min(top+rows,y+h);
+    if(x1<=x0 || y1<=y0)return;
+    for(int yy=y0;yy<y1;yy++)
+      memcpy(pixels+(yy-top)*320+x0,src+(yy-y)*w+(x0-x),(x1-x0)*sizeof(uint16_t));
+  }
   void drawPixel(int16_t x,int16_t y,uint16_t c) override {
     if(x>=0 && x<320 && y>=top && y<top+rows)pixels[(y-top)*320+x]=c;
   }
