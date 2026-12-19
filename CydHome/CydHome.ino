@@ -12,6 +12,8 @@
 #include "Extras.h"
 #include "ScreenSprite.h"
 #include "PocketApps.h"
+#include "PhotoView.h"
+#include "SmallVideo.h"
 
 // ESP32-2432S028 2USB, ST7789 + resistive touch revision.
 constexpr int TFT_SCK=14,TFT_MISO=12,TFT_MOSI=13,TFT_CS=15,TFT_DC=2;
@@ -30,7 +32,7 @@ const int timeouts[]={0,30,60,120};
 unsigned long lastActivity=0;
 bool dimmed=false;
 int settingsPage=0;
-enum Page { HOME, SETTINGS, FILES, PREVIEW, INFO, CAL, PLAYER, BOOKS, READER, WATCH, COLORS, SNAKE, MEMORY, CALCULATOR, TIMER, DICE, REACTION };
+enum Page { HOME, SETTINGS, FILES, PREVIEW, INFO, CAL, PLAYER, BOOKS, READER, WATCH, COLORS, SNAKE, MEMORY, CALCULATOR, TIMER, DICE, REACTION, GALLERY, VIDEOS, PHOTO, VIDEO };
 Page page=HOME;
 MusicEngine music;
 EpubReader reader;
@@ -40,6 +42,11 @@ Watch watch;
 PocketCalculator calculator;
 KitchenTimer kitchen;
 ReactionGame reaction;
+MediaList media;
+PhotoView photo;
+SmallVideo video;
+int mediaOffset=0,mediaIndex=0;
+String mediaPath,mediaError;
 int diceValue=1; bool diceRolled=false;
 int homePage=0, accentIndex=0, gainIndex=0, speedIndex=1;
 const int gainLimits[]={8,15,25}, speeds[]={220,160,105};
@@ -169,15 +176,21 @@ void appGlyph(int x,int y,int i) {
       for(int k=0;k<5;k++){const int dx[]={8,22,15,8,22},dy[]={8,8,15,22,22};gfx.fillCircle(x+dx[k],y+dy[k],2,c);}break;
     case 11:
       gfx.drawCircle(x+15,y+15,12,c);gfx.drawCircle(x+15,y+15,7,c);gfx.fillCircle(x+15,y+15,3,c);break;
+    case 12:
+      gfx.drawRoundRect(x+2,y+4,27,23,4,c);gfx.fillCircle(x+21,y+10,3,c);
+      gfx.fillTriangle(x+5,y+23,x+13,y+12,x+20,y+23,c);break;
+    case 13:
+      gfx.drawRoundRect(x+2,y+4,27,23,4,c);gfx.fillTriangle(x+12,y+9,x+12,y+22,x+22,y+15,c);break;
   }
 }
 void home() {
   base("Plasma desktop");
-  surface(241,8,65,30,8);fitLabel(String(homePage+1)+"/3 >",249,19,51,1,accent);
-  const char* names[]={"Instellingen","Bestanden","Muziek","E-reader","Stopwatch","Kleurstudio","Snake","Geheugen","Rekenmachine","Timer","Dobbelsteen","Reactiespel"};
-  const char* hints[]={"Systeem","SD-kaart","Speler","EPUB","Tijd","Thema","Spel","Spel","Rekenen","Aftellen","Willekeurig","Snelheid"};
+  surface(241,8,65,30,8);fitLabel(String(homePage+1)+"/4 >",249,19,51,1,accent);
+  const char* names[]={"Instellingen","Bestanden","Muziek","E-reader","Stopwatch","Kleurstudio","Snake","Geheugen","Rekenmachine","Timer","Dobbelsteen","Reactiespel","Foto's","Video"};
+  const char* hints[]={"Systeem","SD-kaart","Speler","EPUB","Tijd","Thema","Spel","Spel","Rekenen","Aftellen","Willekeurig","Snelheid","Galerij","MP4"};
   for(int j=0;j<4;j++){
     int i=homePage*4+j,x=8+(j%2)*156,y=55+(j/2)*72;
+    if(i>=14)continue;
     surface(x,y,148,66,12);
     gfx.fillRoundRect(x+8,y+10,38,44,10,blend565(bg,accent,17));
     appGlyph(x+12,y+17,i);
@@ -530,11 +543,70 @@ void reactionScreen(){
   surface(8,180,304,24,7);
   fitLabel(reaction.best?String("Beste: ")+reaction.best+" ms":"Nog geen score",18,188,280,1,muted);
 }
+void openMediaList(bool isVideo){
+  mediaOffset=0;if(card)media.scan(isVideo);else media.paths.clear();
+  page=isVideo?VIDEOS:GALLERY;
+}
+void releaseMedia(){photo.close();video.close();}
+void selectMedia(const String &p,bool isVideo){
+  music.stopAll();releaseMedia();mediaPath=p;mediaError="";
+  auto it=std::find(media.paths.begin(),media.paths.end(),p);
+  if(it==media.paths.end()){
+    media.paths.clear();int slash=p.lastIndexOf('/');
+    media.addDir(slash<=0?"/":p.substring(0,slash),isVideo);
+    std::sort(media.paths.begin(),media.paths.end(),[](const String &a,const String &b){return a.compareTo(b)<0;});
+    it=std::find(media.paths.begin(),media.paths.end(),p);
+  }
+  mediaIndex=it==media.paths.end()?0:(int)(it-media.paths.begin());
+  if(isVideo){page=VIDEO;if(!video.open(p))mediaError=video.error;}
+  else {page=PHOTO;if(!photo.open(p))mediaError="Foto niet leesbaar of te groot";}
+}
+void mediaListScreen(bool isVideo){
+  base(isVideo?"Videobibliotheek":"Fotogalerij");
+  surface(8,50,304,16,5);fitLabel(isVideo?"/Videos en SD-hoofdmap":"/Pictures en SD-hoofdmap",16,54,288,1,muted);
+  if(!card || media.paths.empty()){
+    surface(8,76,304,48,9);
+    fitLabel(!card?"Plaats een SD-kaart":isVideo?"Geen MP4-bestanden":"Geen JPG, JPEG of BMP",19,94,280,1,fg);return;
+  }
+  for(int i=0;i<5 && mediaOffset+i<(int)media.paths.size();i++){
+    int y=67+i*26;surface(8,y,304,24,5);
+    fitLabel(isVideo?"MP4":"FOTO",16,y+8,34,1,accent);
+    fitLabel(mediaName(media.paths[mediaOffset+i]),57,y+7,248,1,fg);
+  }
+  if(mediaOffset>0){surface(8,197,75,12,4);label("< Vorige",15,199,1,accent);}
+  if(mediaOffset+5<(int)media.paths.size()){surface(236,197,76,12,4);label("Volgende >",241,199,1,accent);}
+}
+void photoScreen(){
+  base("Foto bekijken");
+  gfx.fillRoundRect(8,50,304,140,9,0x0841);
+  if(photo.data()){
+    int x=(320-photo.width())/2,y=52+(136-photo.height())/2;
+    gfx.blit(x,y,photo.width(),photo.height(),photo.data());
+  } else fitLabel(mediaError,20,110,280,1,fg);
+  surface(8,192,60,16,5);fitLabel("< Vorige",14,196,50,1,accent);
+  surface(73,192,174,16,5);fitLabel(mediaName(mediaPath),80,196,160,1,fg);
+  surface(252,192,60,16,5);fitLabel("Volgende >",256,196,54,1,accent);
+}
+void videoScreen(){
+  base("Videospeler");
+  gfx.fillRoundRect(70,50,180,148,6,0x0841);
+  if(video.pixels() && video.width()>0){
+    gfx.blit((320-video.width())/2,52+(144-video.height())/2,video.width(),video.height(),video.pixels());
+  } else fitLabel(mediaError.length()?mediaError:"Video laden",76,110,168,1,fg);
+  surface(8,75,57,38,7);fitLabel(video.playing?"Pauze":"Speel",13,90,49,1,accent);
+  surface(255,75,57,38,7);fitLabel("Opnieuw",260,90,49,1,accent);
+  fitLabel(video.finished?"Klaar":video.playing?"Speelt":"Stil",12,122,52,1,muted);
+  fitLabel("H.264",262,122,46,1,muted);
+  if(mediaError.length()){surface(8,199,304,10,3);fitLabel(mediaError,14,200,290,1,fg);}
+}
+
 void paintScene() {
   palette();
   switch(page){case HOME:home();break;case SETTINGS:settings();break;case FILES:files();break;
     case WATCH:watchScreen();break;case COLORS:colorsScreen();break;case SNAKE:snakeScreen();break;case MEMORY:memoryScreen();break;case BOOKS:books();break;case READER:reading();break;case PLAYER:player();break;case PREVIEW:preview();break;case INFO:info();break;case CAL:calibrationScreen();break;
-    case CALCULATOR:calcScreen();break;case TIMER:timerScreen();break;case DICE:diceScreen();break;case REACTION:reactionScreen();break;}
+    case CALCULATOR:calcScreen();break;case TIMER:timerScreen();break;case DICE:diceScreen();break;case REACTION:reactionScreen();break;
+    case GALLERY:mediaListScreen(false);break;case VIDEOS:mediaListScreen(true);break;
+    case PHOTO:photoScreen();break;case VIDEO:videoScreen();break;}
 }
 // Paint complete, opaque bands before sending them to the LCD.
 void drawRegion(int y,int h) {
@@ -594,7 +666,7 @@ void handle(int x,int y,Raw r) {
     if(calStep==3){solveCal();page=calibrated?SETTINGS:CAL;calStep=0;}
     if(page==CAL)draw(); return;
   }
-  if(page==HOME && y<47 && x>=238){homePage=(homePage+1)%3;draw();return;}
+  if(page==HOME && y<47 && x>=238){homePage=(homePage+1)%4;draw();return;}
   if(page==HOME && y>=55 && y<193) {
     int col=x<156?0:1,row=y<121?0:1,app=homePage*4+row*2+col;
     if(app==0){page=SETTINGS;settingsPage=0;}
@@ -615,6 +687,8 @@ void handle(int x,int y,Raw r) {
     if(app==9)page=TIMER;
     if(app==10)page=DICE;
     if(app==11)page=REACTION;
+    if(app==12){openMediaList(false);}
+    if(app==13){openMediaList(true);}
   } else if(page==SETTINGS && y>=51 && y<206) {
     int row=(y-51)/31;
     if(settingsPage==0) {
@@ -639,6 +713,23 @@ void handle(int x,int y,Raw r) {
       if(row==3){speedIndex=(speedIndex+1)%3;prefs.putInt("speedIdx",speedIndex);}
       if(row==4)settingsPage=1;
     }
+  } else if((page==GALLERY || page==VIDEOS) && y>=67 && y<210){
+    if(y>=197){
+      if(x<105)mediaOffset=max(0,mediaOffset-5);
+      else if(x>215 && mediaOffset+5<(int)media.paths.size())mediaOffset+=5;
+    } else {
+      int i=mediaOffset+(y-67)/26;
+      if(i>=0 && i<(int)media.paths.size()){String p=media.paths[i];selectMedia(p,page==VIDEOS);}
+    }
+  } else if(page==PHOTO && y>=190 && y<209){
+    int i=mediaIndex+(x<72?-1:x>248?1:0);
+    if(i!=mediaIndex && i>=0 && i<(int)media.paths.size()){String p=media.paths[i];selectMedia(p,false);}
+  } else if(page==VIDEO && y>=72 && y<117){
+    if(x<70){
+      if(video.finished || mediaError.length()){String p=mediaPath;selectMedia(p,true);}
+      else video.pause();
+    } else if(x>250){String p=mediaPath;selectMedia(p,true);}
+    if(video.error.length())mediaError=video.error;
   } else if(page==CALCULATOR && y>=59 && y<93 && x>=246){
     calculator.key('C');
   } else if(page==CALCULATOR && y>=98 && y<206){
@@ -698,6 +789,8 @@ void handle(int x,int y,Raw r) {
       if(i<countEntries) {
         String p=fullPath(entries[i-fileOffset].name);
         if(entries[i-fileOffset].dir){folder=p;fileOffset=0;scan();}
+        else if(photoFile(p)){selectMedia(p,false);}
+        else if(videoFile(p)){selectMedia(p,true);}
         else if(isEpub(p)){openBook(p);}
         else if(music.isMusic(p)){music.playlist(folder,p);if(!music.tracks.empty()) music.start(music.index);page=PLAYER;}
         else if(isText(p)){currentFile=p;previewOffset=0;previewHistory.clear();loadPreview();page=PREVIEW;}
@@ -722,6 +815,7 @@ struct NavEntry {Page page;int settings;};
 std::vector<NavEntry> navigation;
 void dispatch(int x,int y,Raw r) {
   if(page!=CAL && y>=209){
+    if((page==PHOTO || page==VIDEO) && x<=211)releaseMedia();
     if(x>=105 && x<=211){
       page=HOME;navigation.clear();
     } else if(x<105){
@@ -780,6 +874,10 @@ void setup() {
   if(!calibrated){page=CAL;calStep=0;} draw();
 }
 void loop() {
+  if(page==VIDEO && video.tick()){
+    if(video.error.length())mediaError=video.error;
+    drawRegion(49,160);
+  }
   if(music.pump() && page==PLAYER) draw();
   if(page==PLAYER && millis()-lastPlayerRefresh>700) {
     lastPlayerRefresh=millis();if(music.title().length())drawRegion(120,30);
