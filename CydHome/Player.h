@@ -39,7 +39,7 @@ class CydDacOutput : public AudioOutput {
     used=0;return true;
   }
 public:
-  int volume=55;
+  int volume=30;
   bool failed=false;
   void allowFrame() {budget=512;}
   bool begin() override {failed=false;used=0;return true;}
@@ -53,7 +53,7 @@ public:
     if(budget<=0 || failed) return false;
     if(!openDac()) return false;
     int32_t mono=((int32_t)sample[0]+sample[1])/2;
-    int v=128+(mono*volume)/(100*256);
+    int v=128+(mono*volume)/(500*256);
     buf[used++]=(uint8_t)constrain(v,0,255);
     budget--;
     if(used==sizeof(buf) && !send()) return false;
@@ -75,11 +75,15 @@ inline void playUiTone(int hz,int ms) {
   dac_oneshot_handle_t dac=nullptr;
   dac_oneshot_config_t cfg={};cfg.chan_id=DAC_CHAN_1;
   if(dac_oneshot_new_channel(&cfg,&dac)!=ESP_OK) return;
-  uint32_t phase=0,step=(uint32_t)(((uint64_t)hz<<32)/20000),start=micros();
+  uint32_t phase=0,start=micros();
   int count=ms*20;
   for(int i=0;i<count;i++) {
-    int env=min(1000,min(i*12,(count-1-i)*8));
-    int v=128+(wave[phase>>27]*10*env)/(127*1000);
+    bool second=i>=count*45/100;
+    int local=second?i-count*45/100:i;
+    int length=second?count-count*45/100:count*45/100;
+    int env=min(1000,min(local*10,(length-1-local)*8));
+    uint32_t step=(uint32_t)(((uint64_t)(second?hz*5/4:hz)<<32)/20000);
+    int v=128+(wave[phase>>27]*4*env)/(127*1000);
     dac_oneshot_output_voltage(dac,(uint8_t)v);phase+=step;
     uint32_t elapsed=micros()-start,target=(i+1)*50;
     if(elapsed<target) delayMicroseconds(target-elapsed);
@@ -100,7 +104,7 @@ class MusicEngine {
   }
 public:
   std::vector<String> tracks;
-  int index=0, volume=55;
+  int index=0, volume=30;
   bool playing=false, paused=false;
   String error="";
   bool isMusic(String p) {
@@ -143,6 +147,7 @@ public:
     }
     playing=true;return true;
   }
+  void stopAll() {release();playing=false;paused=false;}
   void toggle() {
     if(playing){playing=false;paused=true;output.stop();}
     else if(paused){paused=false;playing=true;}
