@@ -7,7 +7,7 @@ on:
     inputs:
       version:
         description: Release tag
-        default: v0.6.0
+        default: v0.7.0
         required: true
 permissions:
   contents: write
@@ -24,7 +24,9 @@ jobs:
           URL=https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core update-index --additional-urls "$URL"
           arduino-cli core install esp32:esp32@3.3.3 --additional-urls "$URL"
-          arduino-cli lib install "Adafruit ST7735 and ST7789 Library" "Adafruit GFX Library" "ESP8266Audio"
+          arduino-cli lib install "Adafruit ST7735 and ST7789 Library" "Adafruit GFX Library" "ESP8266Audio" "TJpg_Decoder"
+          mkdir -p "$HOME/Arduino/libraries"
+          git clone --depth 1 https://github.com/pschatzmann/TinyH264.git "$HOME/Arduino/libraries/TinyH264"
       - name: Compile firmware
         run: arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build CydHome
       - name: Prepare web installer
@@ -37,7 +39,7 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version || 'v0.6.0' }}
+          VERSION: ${{ inputs.version || 'v0.7.0' }}
         run: |
           if gh release view "$VERSION" >/dev/null 2>&1; then
             echo "Release already exists; leaving it unchanged."
