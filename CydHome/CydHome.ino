@@ -1,18 +1,18 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <Adafruit_GFX.h>
-#include <Adafruit_ILI9341.h>
+#include <Adafruit_ST7789.h>
 #include <SD.h>
 #include <Preferences.h>
 #include <math.h>
 #include <vector>
 
-// ESP32-2432S028R, original resistive touch revision.
+// ESP32-2432S028 2USB, ST7789 + resistive touch revision.
 constexpr int TFT_SCK=14,TFT_MISO=12,TFT_MOSI=13,TFT_CS=15,TFT_DC=2;
 constexpr int BL=21, TC=25, TI=32, TO=39, TCS=33, IRQ=36;
 constexpr int SD_SCK=18,SD_MISO=19,SD_MOSI=23,SD_CS=5, AUDIO=26;
 SPIClass lcdBus(HSPI), cardBus(VSPI);
-Adafruit_ILI9341 lcd(&lcdBus,TFT_DC,TFT_CS,-1);
+Adafruit_ST7789 lcd(&lcdBus,TFT_CS,TFT_DC,-1);
 Preferences prefs;
 uint16_t bg, panel, fg, muted, accent;
 int brightness=75;
@@ -54,10 +54,27 @@ void label(const String &s,int x,int y,int size,uint16_t color) {
   lcd.setTextSize(size); lcd.setTextColor(color); lcd.setCursor(x,y); lcd.print(s);
 }
 String clip(String s,int n) { if ((int)s.length()>n) return s.substring(0,n-2)+".."; return s; }
-void sound() { if(sounds) tone(AUDIO,pitches[soundPreset],45); }
+// Low-amplitude sine wave on the ESP32 DAC, with a short fade at each end.
+const int8_t wave[32]={0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25,0,-25,-49,-71,-90,-106,-117,-125,-127,-125,-117,-106,-90,-71,-49,-25};
+void softTone(int hz, int durationMs, int amplitude) {
+  constexpr uint32_t sampleRate=20000;
+  uint32_t phase=0, step=(uint32_t)(((uint64_t)hz<<32)/sampleRate);
+  uint32_t start=micros();
+  int samples=durationMs*20;
+  for(int i=0;i<samples;i++) {
+    int envelope=min(1000,min(i*12,(samples-1-i)*8));
+    int value=128+(wave[phase>>27]*amplitude*envelope)/(127*1000);
+    dacWrite(AUDIO,(uint8_t)constrain(value,0,255));
+    phase+=step;
+    uint32_t elapsed=micros()-start, target=(i+1)*50;
+    if(elapsed<target) delayMicroseconds(target-elapsed);
+  }
+  dacWrite(AUDIO,128);
+}
+void sound() { if(sounds) softTone(pitches[soundPreset],28,10); }
 void base(const String &title) {
   lcd.fillScreen(bg);
-  label("CYD HOME",12,7,1,muted);
+  label("LUMAOS",12,7,1,muted);
   label(title,12,23,2,fg);
   lcd.drawFastHLine(0,47,320,panel);
   lcd.fillRect(0,211,320,29,panel);
@@ -167,7 +184,7 @@ void preview() {
 }
 void info() {
   base("Apparaatinfo");
-  label("CYD Home 1.0",14,65,2,fg);
+  label("LumaOS 0.2.0",14,65,2,fg);
   label("ESP32 / 320 x 240",14,94,2,muted);
   label(card?"SD: aangesloten":"SD: niet beschikbaar",14,125,2,fg);
   label("SD vernieuwen",14,172,2,accent);
@@ -250,8 +267,8 @@ void handle(int x,int y,Raw r) {
       if(row==3){page=CAL;calStep=0;}
       if(row==4) settingsPage=1;
     } else {
-      if(row==0){soundPreset=(soundPreset+1)%3;prefs.putInt("pitch",soundPreset);sound();}
-      if(row==1) tone(AUDIO,pitches[soundPreset],180);
+      if(row==0){soundPreset=(soundPreset+1)%3;prefs.putInt("pitch",soundPreset);}
+      if(row==1) softTone(pitches[soundPreset],140,10);
       if(row==2){
         int i=0;while(i<3 && timeouts[i]!=timeoutSeconds) i++;
         timeoutSeconds=timeouts[(i+1)%4];prefs.putInt("timeout",timeoutSeconds);
@@ -285,7 +302,7 @@ void handle(int x,int y,Raw r) {
 void setup() {
   pinMode(BL,OUTPUT); pinMode(TCS,OUTPUT);digitalWrite(TCS,HIGH);
   pinMode(TC,OUTPUT);digitalWrite(TC,LOW);pinMode(TI,OUTPUT);pinMode(TO,INPUT);pinMode(IRQ,INPUT);
-  pinMode(AUDIO,OUTPUT);
+  dacWrite(AUDIO,128);
   prefs.begin("cydhome",false);
   dark=prefs.getBool("dark",true);sounds=prefs.getBool("sound",true);
   soundPreset=constrain(prefs.getInt("pitch",0),0,2);
@@ -294,7 +311,7 @@ void setup() {
   calibrated=prefs.getBool("cal",false);
   ax=prefs.getFloat("ax");ay=prefs.getFloat("ay");ac=prefs.getFloat("ac");
   bx=prefs.getFloat("bx");by=prefs.getFloat("by");bc=prefs.getFloat("bc");
-  lcdBus.begin(TFT_SCK,TFT_MISO,TFT_MOSI,TFT_CS); lcd.begin();lcd.setRotation(1);
+  lcdBus.begin(TFT_SCK,TFT_MISO,TFT_MOSI,TFT_CS); lcd.init(240,320);lcd.setRotation(1);lcd.invertDisplay(true);
   cardBus.begin(SD_SCK,SD_MISO,SD_MOSI,SD_CS);mountCard();
   if(!calibrated){page=CAL;calStep=0;} draw();
 }
