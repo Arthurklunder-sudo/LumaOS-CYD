@@ -1,15 +1,14 @@
-# LumaOS-CYD v0.3.0 — Music
-Experimental release for the ESP32-2432S028 2USB with ST7789 and resistive touch.
+# LumaOS-CYD v0.4.0 — Plasma and Reader
+Experimental firmware for the ESP32-2432S028 2USB with ST7789 and resistive touch.
 
-- Text is clipped to its cards and buttons.
-- The speaker GPIO is held low when audio is idle.
-- Music app with MP3 and PCM WAV playback from microSD.
-- Tap a music file in the file browser to play it.
-- Play/pause, previous/next and volume controls.
-- Updated rounded cards and record artwork.
+- Plasma-inspired blue desktop, rounded panels and highlights
+- Display inversion defaults off and can be toggled in Settings > More options > Screen colors
+- EPUB reader for /epub, with chapter order, page navigation, text size and last reading position
+- Quieter two-note menu sound
+- Reduced music output level and reset of the volume setting to a lower default
 
-[Web flash](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.3.0)
+The reader displays reflowable text. Images, complex layouts, DRM and ZIP64 are not supported. Books must use standard stored or deflate ZIP entries. The firmware has not been tested on physical hardware.
 
-Flashing replaces existing firmware. Hardware playback and noise reduction have not been tested on a physical board. Some 2USB boards use ILI9341; use the earlier release for those.
+[Web flash](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.4.0)
 
-Audio decoding uses ESP8266Audio (GPL-3.0).
+Flashing replaces the existing firmware. Back up data first.
