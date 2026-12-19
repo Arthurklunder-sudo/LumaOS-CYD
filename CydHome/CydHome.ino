@@ -6,7 +6,9 @@
 #include <Preferences.h>
 #include <math.h>
 #include <vector>
+#include <utility>
 #include "Player.h"
+#include "Reader.h"
 
 // ESP32-2432S028 2USB, ST7789 + resistive touch revision.
 constexpr int TFT_SCK=14,TFT_MISO=12,TFT_MOSI=13,TFT_CS=15,TFT_DC=2;
@@ -17,16 +19,21 @@ Adafruit_ST7789 lcd(&lcdBus,TFT_CS,TFT_DC,-1);
 Preferences prefs;
 uint16_t bg, panel, fg, muted, accent;
 int brightness=75;
-bool dark=true, sounds=true, card=false;
+bool dark=true, sounds=true, card=false, inverted=false;
 int soundPreset=0, timeoutSeconds=0;
 const int pitches[]={660,1100,1600};
 const int timeouts[]={0,30,60,120};
 unsigned long lastActivity=0;
 bool dimmed=false;
 int settingsPage=0;
-enum Page { HOME, SETTINGS, FILES, PREVIEW, INFO, CAL, PLAYER };
+enum Page { HOME, SETTINGS, FILES, PREVIEW, INFO, CAL, PLAYER, BOOKS, READER };
 Page page=HOME;
 MusicEngine music;
+EpubReader reader;
+std::vector<String> bookFiles;
+int bookOffset=0, readerSize=1;
+String bookPath;
+std::vector<std::pair<int,uint32_t>> readHistory;
 unsigned long lastPlayerRefresh=0;
 int calStep=0;
 struct Raw { int x,y; };
@@ -48,16 +55,27 @@ int countEntries=0;
 bool lastDown=false;
 unsigned long lastTap=0;
 
+uint16_t edge=0;
+uint16_t blend565(uint16_t a,uint16_t b,int t) {
+  int r=((a>>11)*(100-t)+(b>>11)*t)/100;
+  int g=(((a>>5)&63)*(100-t)+((b>>5)&63)*t)/100;
+  int bl=((a&31)*(100-t)+(b&31)*t)/100;
+  return (r<<11)|(g<<5)|bl;
+}
 void palette() {
-  bg=dark?0x10A4:0xE71C; panel=dark?0x2128:0xFFFF;
-  fg=dark?0xFFFF:0x1082; muted=dark?0xAD55:0x526A;
-  accent=dark?0x5E7F:0x035A;
+  bg=dark?0x1124:0xE71F; panel=dark?0x2149:0xFFDF;
+  fg=dark?0xFFFF:0x1085; muted=dark?0xB6DA:0x4A6C;
+  accent=dark?0x3D77:0x035A; edge=dark?0x426C:0xA55B;
+}
+void desktop() {
+  uint16_t top=dark?0x1950:0xE71F, bottom=dark?0x0883:0xC75F;
+  for(int i=0;i<16;i++) lcd.fillRect(0,i*15,320,15,blend565(top,bottom,i*100/15));
 }
 void label(const String &s,int x,int y,int size,uint16_t color) {
   lcd.setTextSize(size); lcd.setTextColor(color); lcd.setCursor(x,y); lcd.print(s);
 }
 String clip(String s,int n) { if ((int)s.length()>n) return s.substring(0,n-2)+".."; return s; }
-void sound() { if(sounds && !music.playing) playUiTone(pitches[soundPreset],28); }
+void sound() { if(sounds && !music.playing) playUiTone(pitches[soundPreset],42); }
 void fitLabel(String s,int x,int y,int w,int size,uint16_t color) {
   int n=w/(6*size);
   if((int)s.length()>n) s=n>2?s.substring(0,n-2)+"..":"";
@@ -65,16 +83,17 @@ void fitLabel(String s,int x,int y,int w,int size,uint16_t color) {
 }
 void surface(int x,int y,int w,int h,int radius=9) {
   lcd.fillRoundRect(x,y,w,h,radius,panel);
-  lcd.drawRoundRect(x,y,w,h,radius,muted);
+  lcd.drawRoundRect(x,y,w,h,radius,edge);
+  if(w>30 && h>25) lcd.drawFastHLine(x+radius,y+1,w-2*radius,blend565(panel,accent,25));
 }
 void base(const String &title) {
-  lcd.fillScreen(bg);
+  desktop();
   surface(8,3,304,43,8);
   label("LUMAOS",18,8,1,muted);
   fitLabel(title,18,23,282,2,fg);
   lcd.drawFastHLine(0,47,320,accent);
-  lcd.fillRect(0,211,320,29,panel);
-  lcd.drawRoundRect(6,214,82,23,6,muted); lcd.drawRoundRect(115,214,90,23,6,muted);
+  lcd.fillRoundRect(2,210,316,29,9,panel);
+  lcd.drawRoundRect(6,214,82,23,6,edge); lcd.drawRoundRect(115,214,90,23,6,edge);
   label("< Back",22,222,1,fg); label("Home",148,222,1,accent);
 }
 void tile(int x,int y,int w,int h,const String &s) {
@@ -89,22 +108,26 @@ void icon(int x,int y,int kind) {
   }
 }
 void home() {
-  base("Startscherm");
-  const char* names[]={"Instellingen","Bestanden","Muziek"};
-  for(int i=0;i<3;i++) {
-    int x=8+i*104;
-    surface(x,72,96,123);
-    lcd.fillRoundRect(x+25,84,46,43,10,bg);
-    if(i<2) icon(x+35,93,i);
-    else {
-      lcd.fillCircle(x+39,115,4,accent);lcd.fillCircle(x+55,110,4,accent);
-      lcd.drawLine(x+43,115,x+43,96,accent);lcd.drawLine(x+59,110,x+59,92,accent);
-      lcd.drawLine(x+43,96,x+59,92,accent);lcd.drawLine(x+43,99,x+59,95,accent);
+  base("Plasma desktop");
+  const char* names[]={"Instellingen","Bestanden","Muziek","E-reader"};
+  const char* hints[]={"Systeem","SD-kaart","Speler","EPUB"};
+  for(int i=0;i<4;i++) {
+    int x=8+(i%2)*156,y=55+(i/2)*72;
+    surface(x,y,148,66,12);
+    lcd.fillRoundRect(x+8,y+10,38,44,9,bg);
+    if(i<2) icon(x+14,y+19,i);
+    else if(i==2){
+      lcd.fillCircle(x+19,y+42,4,accent);lcd.fillCircle(x+34,y+37,4,accent);
+      lcd.drawLine(x+23,y+42,x+23,y+21,accent);lcd.drawLine(x+38,y+37,x+38,y+18,accent);
+      lcd.drawLine(x+23,y+21,x+38,y+18,accent);
+    } else {
+      lcd.drawRoundRect(x+15,y+18,24,27,3,accent);
+      lcd.drawFastVLine(x+20,y+19,24,accent);
+      lcd.drawFastHLine(x+24,y+25,11,accent);lcd.drawFastHLine(x+24,y+29,11,accent);
     }
-    fitLabel(names[i],x+5,145,86,1,fg);
-    if(i==2 && music.playing) fitLabel("Speelt",x+5,168,86,1,accent);
+    fitLabel(names[i],x+51,y+20,91,1,fg);
+    fitLabel(hints[i],x+51,y+35,91,1,accent);
   }
-  surface(8,50,304,16,5); fitLabel("Kies een app",15,54,290,1,muted);
 }
 void playerProgress() {
   int percent=constrain(music.progress(),0,100);
@@ -143,24 +166,21 @@ void player() {
 }
 void settings() {
   base("Instellingen");
-  if(settingsPage==0) {
-    const char* names[]={"Geluid","Helderheid","Thema","Touch kalibreren","Meer opties"};
-    String vals[]={sounds?"Aan":"Uit",String(brightness)+"%",dark?"Donker":"Licht","Start",">"};
-    for(int i=0;i<5;i++){
-      int y=51+i*31;
-      surface(8,y,304,28,5);
-      fitLabel(names[i],17,y+7,202,2,fg);
-      fitLabel(vals[i],226,y+9,78,1,accent);
-    }
-  } else {
-    const char* names[]={"Toon kiezen","Geluid testen","Scherm uit na","Apparaatinfo","Vorige opties"};
-    String vals[]={String(soundPreset+1), "Speel",timeoutSeconds?String(timeoutSeconds)+"s":"Nooit","Bekijk","<"};
-    for(int i=0;i<5;i++){
-      int y=51+i*31;
-      surface(8,y,304,28,5);
-      fitLabel(names[i],17,y+7,202,2,fg);
-      fitLabel(vals[i],226,y+9,78,1,accent);
-    }
+  const char* names[3][5]={
+    {"Geluid","Helderheid","Thema","Touch kalibreren","Meer opties"},
+    {"Toon kiezen","Geluid testen","Scherm uit na","Apparaatinfo","Schermkleuren"},
+    {"Kleurinversie","Terug naar opties","","",""}
+  };
+  String vals[3][5]={
+    {sounds?"Aan":"Uit",String(brightness)+"%",dark?"Donker":"Licht","Start",">"},
+    {String(soundPreset+1),"Speel",timeoutSeconds?String(timeoutSeconds)+"s":"Nooit","Bekijk",">"},
+    {inverted?"Aan":"Uit","<","","",""}
+  };
+  for(int i=0;i<5;i++) if(names[settingsPage][i][0]){
+    int y=51+i*31;
+    surface(8,y,304,28,5);
+    fitLabel(names[settingsPage][i],17,y+7,202,2,fg);
+    fitLabel(vals[settingsPage][i],226,y+9,78,1,accent);
   }
 }
 String fullPath(const String &name) { return folder=="/"?"/"+name:folder+"/"+name; }
@@ -241,10 +261,97 @@ void calibrationScreen() {
   int x=xs[calStep], y=ys[calStep];
   lcd.drawCircle(x,y,9,accent); lcd.drawFastHLine(x-12,y,25,accent); lcd.drawFastVLine(x,y-12,25,accent);
 }
+String bookMessage;
+bool isEpub(String s) {s.toLowerCase();return s.endsWith(".epub");}
+void scanBooks() {
+  bookFiles.clear();bookMessage="";bookOffset=0;
+  if(!card){bookMessage="Geen SD-kaart";return;}
+  File d=SD.open("/epub");
+  if(!d || !d.isDirectory()){if(d)d.close();bookMessage="Map /epub ontbreekt";return;}
+  File f=d.openNextFile();
+  while(f && bookFiles.size()<256){
+    String n=f.name();n=n.substring(n.lastIndexOf('/')+1);
+    if(!f.isDirectory() && isEpub(n))bookFiles.push_back("/epub/"+n);
+    f.close();f=d.openNextFile();
+  }
+  if(f)f.close();d.close();
+  std::sort(bookFiles.begin(),bookFiles.end(),[](const String &a,const String &b){return a.compareTo(b)<0;});
+  if(bookFiles.empty())bookMessage="Geen EPUB-bestanden";
+}
+int readCols(){return readerSize==2?23:46;}
+int readRows(){return readerSize==2?7:10;}
+void renderBook(int ch,uint32_t off,bool save) {
+  if(reader.render(ch,off,readCols(),readRows()) && save) {
+    prefs.putString("readBook",bookPath);prefs.putInt("readCh",ch);prefs.putUInt("readOff",off);
+  }
+}
+void openBook(const String &p) {
+  music.stopAll();bookPath=p;readHistory.clear();
+  if(!reader.open(p)){String err=reader.error;scanBooks();bookMessage=err;page=BOOKS;return;}
+  int ch=0;uint32_t off=0;
+  if(prefs.getString("readBook","")==p) {
+    ch=constrain(prefs.getInt("readCh",0),0,reader.count()-1);
+    off=prefs.getUInt("readOff",0);
+  }
+  renderBook(ch,off,true);page=READER;
+}
+void nextBookPage() {
+  if(reader.more) {
+    if(readHistory.size()>=128) readHistory.erase(readHistory.begin());
+    readHistory.push_back({reader.chapter,reader.offset});
+    renderBook(reader.chapter,reader.nextOffset,true);
+  } else if(reader.chapter+1<reader.count()) {
+    readHistory.push_back({reader.chapter,reader.offset});
+    renderBook(reader.chapter+1,0,true);
+  }
+}
+void previousBookPage() {
+  if(!readHistory.empty()) {
+    auto p=readHistory.back();readHistory.pop_back();renderBook(p.first,p.second,true);return;
+  }
+  int ch=reader.chapter;uint32_t target=reader.offset;
+  if(!target && ch==0)return;
+  if(!target){ch--;target=UINT32_MAX;}
+  uint32_t prev=0,off=0;
+  for(int i=0;i<20000;i++) {
+    if(!reader.render(ch,off,readCols(),readRows()))break;
+    if(!reader.more || reader.nextOffset>=target || reader.nextOffset<=off){prev=off;break;}
+    prev=off;off=reader.nextOffset;prev=off;
+  }
+  renderBook(ch,prev,true);
+}
+void books() {
+  base("Boekenbibliotheek");
+  surface(8,50,304,16,5);fitLabel("/epub",15,54,280,1,muted);
+  if(bookMessage.length()){surface(8,76,304,44);fitLabel(bookMessage,18,92,280,1,fg);return;}
+  for(int i=0;i<5 && bookOffset+i<(int)bookFiles.size();i++){
+    int y=67+i*26;surface(8,y,304,24,4);
+    label("EPUB",15,y+8,1,accent);
+    String p=bookFiles[bookOffset+i];fitLabel(p.substring(p.lastIndexOf('/')+1),51,y+6,254,1,fg);
+  }
+  if(bookOffset>0){lcd.drawRoundRect(8,196,74,14,4,edge);label("< Vorige",14,199,1,accent);}
+  if(bookOffset+5<(int)bookFiles.size()){lcd.drawRoundRect(235,196,77,14,4,edge);label("Volgende >",242,199,1,accent);}
+}
+void reading() {
+  base("E-reader");
+  surface(8,51,304,133,9);
+  int size=readerSize, step=size==2?17:12, y=59;
+  int start=0;
+  while(start<(int)reader.text.length() && y+(size==2?16:8)<=183) {
+    int end=reader.text.indexOf('\n',start);if(end<0)end=reader.text.length();
+    fitLabel(reader.text.substring(start,end),16,y,288,size,fg);
+    y+=step;start=end+1;
+  }
+  if(reader.error.length())fitLabel(reader.error,16,59,288,1,fg);
+  const char* buttons[]={"< Vorige",readerSize==2?"Klein":"Groot","Volgende >"};
+  for(int i=0;i<3;i++){
+    int x=8+i*104;surface(x,188,96,20,5);fitLabel(buttons[i],x+7,194,82,1,accent);
+  }
+}
 void draw() {
   palette();
   switch(page){case HOME:home();break;case SETTINGS:settings();break;case FILES:files();break;
-    case PLAYER:player();break;case PREVIEW:preview();break;case INFO:info();break;case CAL:calibrationScreen();break;}
+    case BOOKS:books();break;case READER:reading();break;case PLAYER:player();break;case PREVIEW:preview();break;case INFO:info();break;case CAL:calibrationScreen();break;}
 }
 int touchReadRaw(byte cmd) {
   digitalWrite(TCS,LOW);
@@ -294,22 +401,25 @@ void handle(int x,int y,Raw r) {
     else if(x<105) {
       if(page==PREVIEW) page=FILES;
       else if(page==INFO) page=SETTINGS;
+      else if(page==READER){scanBooks();page=BOOKS;}
       else if(page==FILES && folder!="/") {
         int p=folder.lastIndexOf('/'); folder=p<=0?"/":folder.substring(0,p);fileOffset=0;scan();
       } else page=HOME;
     } else return;
     draw(); return;
   }
-  if(page==HOME && y>=76 && y<=194) {
-    if(x>=8 && x<104) {page=SETTINGS;settingsPage=0;}
-    else if(x>=112 && x<208){page=FILES;folder="/";fileOffset=0;if(!card) mountCard();scan();}
-    else if(x>=216 && x<=312){
+  if(page==HOME && y>=55 && y<193) {
+    int col=x<156?0:1, row=y<121?0:1, app=row*2+col;
+    if(app==0){page=SETTINGS;settingsPage=0;}
+    if(app==1){page=FILES;folder="/";fileOffset=0;if(!card)mountCard();scan();}
+    if(app==2){
       page=PLAYER;
       if(music.tracks.empty() && card){
         File d=SD.open("/Music");bool hasDir=d && d.isDirectory();if(d)d.close();
         music.playlist(hasDir?"/Music":"/");
       }
     }
+    if(app==3){scanBooks();page=BOOKS;}
   } else if(page==SETTINGS && y>=51 && y<206) {
     int row=(y-51)/31;
     if(settingsPage==0) {
@@ -317,17 +427,34 @@ void handle(int x,int y,Raw r) {
       if(row==1){brightness=brightness>=100?25:brightness+25;analogWrite(BL,brightness*255/100);prefs.putInt("bright",brightness);}
       if(row==2){dark=!dark;prefs.putBool("dark",dark);}
       if(row==3){page=CAL;calStep=0;}
-      if(row==4) settingsPage=1;
-    } else {
+      if(row==4)settingsPage=1;
+    } else if(settingsPage==1) {
       if(row==0){soundPreset=(soundPreset+1)%3;prefs.putInt("pitch",soundPreset);}
       if(row==1 && !music.playing) playUiTone(pitches[soundPreset],140);
       if(row==2){
-        int i=0;while(i<3 && timeouts[i]!=timeoutSeconds) i++;
+        int i=0;while(i<3 && timeouts[i]!=timeoutSeconds)i++;
         timeoutSeconds=timeouts[(i+1)%4];prefs.putInt("timeout",timeoutSeconds);
       }
-      if(row==3) page=INFO;
-      if(row==4) settingsPage=0;
+      if(row==3)page=INFO;
+      if(row==4)settingsPage=2;
+    } else {
+      if(row==0){inverted=!inverted;lcd.invertDisplay(inverted);prefs.putBool("invert",inverted);}
+      if(row==1)settingsPage=1;
     }
+  } else if(page==BOOKS){
+    if(y>=67 && y<197){
+      int i=bookOffset+(y-67)/26;
+      if(i>=0 && i<(int)bookFiles.size())openBook(bookFiles[i]);
+    }else if(y>=196 && y<211){
+      if(x<105)bookOffset=max(0,bookOffset-5);
+      else if(x>215 && bookOffset+5<(int)bookFiles.size())bookOffset+=5;
+    }
+  } else if(page==READER && y>=188 && y<209){
+    if(x<105)previousBookPage();
+    else if(x<211){
+      readerSize=readerSize==1?2:1;prefs.putInt("readSize",readerSize);
+      readHistory.clear();renderBook(reader.chapter,reader.offset,true);
+    }else nextBookPage();
   } else if(page==INFO && y>=155 && y<205) { SD.end();mountCard(); }
   else if(page==FILES) {
     if(!card){SD.end();mountCard();scan();}
@@ -340,6 +467,7 @@ void handle(int x,int y,Raw r) {
       if(i<countEntries) {
         String p=fullPath(entries[i-fileOffset].name);
         if(entries[i-fileOffset].dir){folder=p;fileOffset=0;scan();}
+        else if(isEpub(p)){openBook(p);}
         else if(music.isMusic(p)){music.playlist(folder,p);if(!music.tracks.empty()) music.start(music.index);page=PLAYER;}
         else if(isText(p)){currentFile=p;previewOffset=0;previewHistory.clear();loadPreview();page=PREVIEW;}
         else {currentFile=p;previewText="Geen tekstvoorbeeld voor dit bestand.";previewHistory.clear();previewMore=false;page=PREVIEW;}
@@ -351,7 +479,7 @@ void handle(int x,int y,Raw r) {
     else if(x>=130 && x<189) music.toggle();
     else if(x>=191 && x<250) music.skip(1);
     else if(x>=252 && x<312) music.setVolume(music.volume+10);
-    prefs.putInt("volume",music.volume);
+    prefs.putInt("vol3",music.volume);
   } else if(page==PREVIEW && y>=195 && y<211 && isText(currentFile)) {
     if(x<105 && !previewHistory.empty()) {previewOffset=previewHistory.back();previewHistory.pop_back();}
     else if(x>215 && previewMore) {previewHistory.push_back(previewOffset);previewOffset=nextPreview;}
@@ -367,13 +495,14 @@ void setup() {
   dark=prefs.getBool("dark",true);sounds=prefs.getBool("sound",true);
   soundPreset=constrain(prefs.getInt("pitch",0),0,2);
   timeoutSeconds=prefs.getInt("timeout",0);
-  music.setVolume(prefs.getInt("volume",55));
+  music.setVolume(prefs.getInt("vol3",30));
+  inverted=prefs.getBool("invert",false);readerSize=constrain(prefs.getInt("readSize",1),1,2);
   brightness=prefs.getInt("bright",75); analogWrite(BL,brightness*255/100);
   calibrated=prefs.getBool("cal",false);
   ax=prefs.getFloat("ax");ay=prefs.getFloat("ay");ac=prefs.getFloat("ac");
   bx=prefs.getFloat("bx");by=prefs.getFloat("by");bc=prefs.getFloat("bc");
   lcd.setTextWrap(false);
-  lcdBus.begin(TFT_SCK,TFT_MISO,TFT_MOSI,TFT_CS); lcd.init(240,320);lcd.setRotation(1);lcd.invertDisplay(true);
+  lcdBus.begin(TFT_SCK,TFT_MISO,TFT_MOSI,TFT_CS); lcd.init(240,320);lcd.setRotation(1);lcd.invertDisplay(inverted);
   cardBus.begin(SD_SCK,SD_MISO,SD_MOSI,SD_CS);mountCard();
   if(!calibrated){page=CAL;calStep=0;} draw();
 }
