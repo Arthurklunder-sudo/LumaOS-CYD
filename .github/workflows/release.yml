@@ -7,7 +7,7 @@ on:
     inputs:
       version:
         description: Release tag
-        default: v0.5.0
+        default: v0.6.0
         required: true
 permissions:
   contents: write
@@ -37,7 +37,7 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version || 'v0.5.0' }}
+          VERSION: ${{ inputs.version || 'v0.6.0' }}
         run: |
           if gh release view "$VERSION" >/dev/null 2>&1; then
             echo "Release already exists; leaving it unchanged."
@@ -59,7 +59,3 @@ jobs:
         uses: actions/deploy-pages@v4
 
 # Rebuild with ESP-IDF 5.5 miniz header.
-
-# Rebuild after ESP32 GPIO name fix
-
-# Rebuild with GPIO input constants restored
