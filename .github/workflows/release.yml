@@ -1,0 +1,59 @@
+name: Build and release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag
+        default: v0.1.0
+        required: true
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install board and libraries
+        run: |
+          URL=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls "$URL"
+          arduino-cli core install esp32:esp32@3.3.3 --additional-urls "$URL"
+          arduino-cli lib install "Adafruit ILI9341" "Adafruit GFX Library"
+      - name: Compile firmware
+        run: arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build CydHome
+      - name: Prepare web installer
+        run: |
+          mkdir -p site
+          cp web/* site/
+          BIN=$(find build -name '*.merged.bin' -print -quit)
+          test -n "$BIN"
+          cp "$BIN" site/firmware.bin
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || 'v0.1.0' }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release already exists; leaving it unchanged."
+          else
+            gh release create "$VERSION" site/firmware.bin --title "LumaOS-CYD $VERSION" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy web installer
+        id: deployment
+        uses: actions/deploy-pages@v4
