@@ -1,28 +1,28 @@
 # LumaOS-CYD
 
-Android-inspired touchscreen firmware for the original ESP32-2432S028R (ILI9341 and resistive touch).
+Android-inspired touchscreen firmware for ESP32 CYD boards.
 
-## Install
+[Web flash for 2USB ST7789](https://arthurklunder-sudo.github.io/LumaOS-CYD/) · [Releases](https://github.com/Arthurklunder-sudo/LumaOS-CYD/releases)
 
-[Web flash](https://arthurklunder-sudo.github.io/LumaOS-CYD/) · [Releases](https://github.com/Arthurklunder-sudo/LumaOS-CYD/releases)
+## Hardware
 
-Use desktop Chrome or Edge and a USB data cable. Flashing replaces existing firmware. Back up data first. Other CYD revisions, including 2USB boards, may require different pin settings.
+The main branch targets the ESP32-2432S028 2USB with ST7789 and XPT2046 resistive touch. Some 2USB batches use ILI9341. For ILI9341 use [v0.1.0](https://github.com/Arthurklunder-sudo/LumaOS-CYD/releases/tag/v0.1.0). ESP32-S3 and capacitive models are not supported.
 
 ## Features
 
-- Home screen, settings, dark/light theme and brightness
-- Speaker tones on GPIO26, touch calibration and screen timeout
-- Read-only SD browser and ASCII text preview
-- Settings saved across restarts
+- Home screen and settings for brightness, theme, sound and screen timeout
+- Soft DAC navigation tones on GPIO26
+- Touch calibration and saved settings
+- Read-only microSD browser and ASCII text preview
 
-## Build locally
+## Build
 
-Install Arduino IDE, ESP32 board package 3.x, Adafruit ILI9341 and Adafruit GFX Library with dependencies. Open `CydHome/CydHome.ino` and select ESP32 Dev Module. On first boot tap the three calibration crosses.
+Use Arduino IDE with ESP32 core 3.x, Adafruit ST7735 and ST7789 Library, and Adafruit GFX Library with dependencies. Open `CydHome/CydHome.ino` and select ESP32 Dev Module. Tap the three crosses on first boot. Use a FAT32 microSD card.
 
-Use a FAT32 microSD card. Connect a suitable passive speaker only to the board's amplified speaker connector, after checking your revision's specifications. Never connect a speaker directly to a GPIO.
+Connect a suitable passive speaker to the board's amplified speaker connector after checking the specifications for your revision. Never connect a speaker directly to a GPIO.
 
-## Status
+## Web installation
 
-Experimental. Hardware operation has not been verified. The browser installer requires a successful build and GitHub Pages deployment. See `RELEASE_NOTES.md` for the first release.
+Use desktop Chrome or Edge and a USB data cable. Flashing replaces the current firmware. Back up needed data first. The firmware has not been tested on physical hardware.
 
-Hardware reference: [CYD pinout](https://github.com/khanhj/ESP32_2432S028/blob/main/PINS.md).
+Hardware reference: [2USB ST7789 notes](https://github.com/ShanukJ/cyd-starlink/blob/main/docs/hardware/esp32-2432s028-st7789.md).
