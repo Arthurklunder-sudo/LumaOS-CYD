@@ -564,11 +564,8 @@ void selectMedia(const String &p,bool isVideo){
     page=VIDEO;
     if(!video.open(p))mediaError=video.error;
     else {
-      String wav=p.substring(0,p.lastIndexOf('.'))+".wav";
-      if(SD.exists(wav)){
-        videoHasAudio=music.single(wav);
-        if(!videoHasAudio)videoAudioMessage="Geluid fout";
-      }
+      videoHasAudio=music.singleMp4(p);
+      if(!videoHasAudio)videoAudioMessage=music.error;
       video.syncClock();
     }
   }
