@@ -183,6 +183,9 @@ public:
     for(size_t i=0;i<tracks.size();i++)if(tracks[i]==selected)index=i;
     if(tracks.empty())error="Geen MP3 of WAV gevonden";
   }
+  bool single(const String &path){
+    stopAll();tracks.clear();tracks.push_back(path);index=0;error="";return start(0);
+  }
   bool start(int i){
     if(!mutex){error="Audio taak niet gestart";return false;}
     lock();bool ok=startLocked(i);unlock();return ok;
