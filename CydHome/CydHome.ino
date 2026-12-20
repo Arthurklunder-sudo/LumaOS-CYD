@@ -45,6 +45,8 @@ ReactionGame reaction;
 MediaList media;
 PhotoView photo;
 SmallVideo video;
+bool videoHasAudio=false;
+String videoAudioMessage;
 int mediaOffset=0,mediaIndex=0;
 String mediaPath,mediaError;
 int diceValue=1; bool diceRolled=false;
@@ -256,13 +258,13 @@ void settings() {
 }
 void makeFolders(){
   if(!card){folderStatus="Geen SD";return;}
-  const char* dirs[]={"/Music","/epub","/Documents","/Pictures","/Games"};
+  const char* dirs[]={"/Music","/epub","/Documents","/Pictures","/Games","/Videos"};
   int ok=0;
   for(const char* d:dirs){
     if(!SD.exists(d))SD.mkdir(d);
     File f=SD.open(d);if(f && f.isDirectory())ok++;if(f)f.close();
   }
-  folderStatus=String(ok)+"/5 klaar";
+  folderStatus=String(ok)+"/6 klaar";
 }
 String fullPath(const String &name) { return folder=="/"?"/"+name:folder+"/"+name; }
 String basenameOnly(String s) { int p=s.lastIndexOf('/'); return p>=0?s.substring(p+1):s; }
@@ -547,7 +549,7 @@ void openMediaList(bool isVideo){
   mediaOffset=0;if(card)media.scan(isVideo);else media.paths.clear();
   page=isVideo?VIDEOS:GALLERY;
 }
-void releaseMedia(){photo.close();video.close();}
+void releaseMedia(){music.stopAll();videoHasAudio=false;videoAudioMessage="";photo.close();video.close();}
 void selectMedia(const String &p,bool isVideo){
   music.stopAll();releaseMedia();mediaPath=p;mediaError="";
   auto it=std::find(media.paths.begin(),media.paths.end(),p);
@@ -558,7 +560,18 @@ void selectMedia(const String &p,bool isVideo){
     it=std::find(media.paths.begin(),media.paths.end(),p);
   }
   mediaIndex=it==media.paths.end()?0:(int)(it-media.paths.begin());
-  if(isVideo){page=VIDEO;if(!video.open(p))mediaError=video.error;}
+  if(isVideo){
+    page=VIDEO;
+    if(!video.open(p))mediaError=video.error;
+    else {
+      String wav=p.substring(0,p.lastIndexOf('.'))+".wav";
+      if(SD.exists(wav)){
+        videoHasAudio=music.single(wav);
+        if(!videoHasAudio)videoAudioMessage="Geluid fout";
+      }
+      video.syncClock();
+    }
+  }
   else {page=PHOTO;if(!photo.open(p))mediaError="Foto niet leesbaar of te groot";}
 }
 void mediaListScreen(bool isVideo){
@@ -596,7 +609,10 @@ void videoScreen(){
   surface(8,75,57,38,7);fitLabel(video.playing?"Pauze":"Speel",13,90,49,1,accent);
   surface(255,75,57,38,7);fitLabel("Opnieuw",260,90,49,1,accent);
   fitLabel(video.finished?"Klaar":video.playing?"Speelt":"Stil",12,122,52,1,muted);
-  fitLabel("H.264",262,122,46,1,muted);
+  fitLabel(videoHasAudio?"Geluid":videoAudioMessage.length()?videoAudioMessage:"Stil",258,122,53,1,muted);
+  surface(8,137,57,29,6);fitLabel("-",30,147,24,1,accent);
+  surface(8,171,57,29,6);fitLabel("+",30,181,24,1,accent);
+  fitLabel(String(music.volume)+"%",259,146,49,1,accent);
   if(mediaError.length()){surface(8,199,304,10,3);fitLabel(mediaError,14,200,290,1,fg);}
 }
 
@@ -724,11 +740,16 @@ void handle(int x,int y,Raw r) {
   } else if(page==PHOTO && y>=190 && y<209){
     int i=mediaIndex+(x<72?-1:x>248?1:0);
     if(i!=mediaIndex && i>=0 && i<(int)media.paths.size()){String p=media.paths[i];selectMedia(p,false);}
-  } else if(page==VIDEO && y>=72 && y<117){
-    if(x<70){
+  } else if(page==VIDEO && y>=72 && y<201){
+    if(x<70 && y>=137){
+      music.setVolume(music.volume+(y>=171?10:-10));prefs.putInt("vol3",music.volume);
+    } else if(y<117 && x<70){
       if(video.finished || mediaError.length()){String p=mediaPath;selectMedia(p,true);}
-      else video.pause();
-    } else if(x>250){String p=mediaPath;selectMedia(p,true);}
+      else {
+        video.pause();
+        if(videoHasAudio && (music.playing || music.paused))music.toggle();
+      }
+    } else if(y<117 && x>250){String p=mediaPath;selectMedia(p,true);}
     if(video.error.length())mediaError=video.error;
   } else if(page==CALCULATOR && y>=59 && y<93 && x>=246){
     calculator.key('C');
@@ -875,6 +896,7 @@ void setup() {
 }
 void loop() {
   if(page==VIDEO && video.tick()){
+    if(!video.playing && videoHasAudio){music.stopAll();videoHasAudio=false;}
     if(video.error.length())mediaError=video.error;
     drawRegion(49,160);
   }
