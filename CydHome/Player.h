@@ -15,6 +15,7 @@
 #include <AudioGenerator.h>
 #include <AudioGeneratorMP3.h>
 #include <AudioGeneratorWAV.h>
+#include "Mp4Mp3Source.h"
 
 // Only GPIO26 is used. GPIO25 belongs to the touch controller.
 class CydDacOutput : public AudioOutput {
@@ -100,7 +101,7 @@ inline void playUiTone(int hz,int ms) {
 // The decoder and DAC run independently of screen drawing and touch polling.
 class MusicEngine {
   CydDacOutput output;
-  AudioFileSourceSD *source=nullptr;
+  AudioFileSource *source=nullptr;
   AudioGenerator *decoder=nullptr;
   SemaphoreHandle_t mutex=nullptr;
   std::atomic<bool> ended{false};
@@ -183,8 +184,20 @@ public:
     for(size_t i=0;i<tracks.size();i++)if(tracks[i]==selected)index=i;
     if(tracks.empty())error="Geen MP3 of WAV gevonden";
   }
-  bool single(const String &path){
-    stopAll();tracks.clear();tracks.push_back(path);index=0;error="";return start(0);
+  bool singleMp4(const String &path){
+    if(!mutex){error="Audio taak niet gestart";return false;}
+    lock();playing.store(false);ended.store(false);paused=false;releaseLocked();
+    tracks.clear();tracks.push_back(path);index=0;error="";
+    source=new(std::nothrow) Mp4Mp3Source();
+    if(!source || !source->open(path.c_str())){
+      releaseLocked();error="Geen MP3";unlock();return false;
+    }
+    decoder=new(std::nothrow) AudioGeneratorMP3();
+    output.volume=volume;output.limit=gainLimit;
+    if(!decoder || !decoder->begin(source,&output)){
+      releaseLocked();error="Audio fout";unlock();return false;
+    }
+    playing.store(true);unlock();return true;
   }
   bool start(int i){
     if(!mutex){error="Audio taak niet gestart";return false;}
