@@ -1,11 +1,5 @@
 name: Publish CYD Video Studio
-on:
-  push:
-    branches: [main]
-    paths:
-      - 'converter/**'
-      - '.github/workflows/converter.yml'
-  workflow_dispatch:
+on: workflow_dispatch
 permissions:
   contents: write
 jobs:
