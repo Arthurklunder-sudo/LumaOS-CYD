@@ -1,0 +1,23 @@
+name: Publish CYD Video Studio
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'converter/**'
+      - '.github/workflows/converter.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build standalone Windows converter
+        shell: pwsh
+        run: ./converter/build.ps1 -OutputPath (Join-Path $env:GITHUB_WORKSPACE 'Cyd-Video-Studio.exe')
+      - name: Publish with firmware release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: gh release upload v0.7.0 Cyd-Video-Studio.exe --clobber --repo $env:GITHUB_REPOSITORY
