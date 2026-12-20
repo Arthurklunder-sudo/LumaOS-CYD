@@ -1,13 +1,13 @@
-# LumaOS-CYD v0.7.0 — Foto en Video
+# LumaOS-CYD v0.8.0 — Video met geluid
 
-- Fotogalerij voor baseline JPG/JPEG en ongecomprimeerde 24-bit BMP op de SD-kaart.
-- Experimentele MP4-speler voor H.264 Baseline (CAVLC), maximaal 176 × 144 en één referentiebeeld.
-- Video heeft pauze en opnieuw starten. De eerste versie speelt geen videogeluid af.
-- Open bestanden ook rechtstreeks vanuit Bestanden.
-- Foto's in /Pictures en video's in /Videos verschijnen in de betreffende bibliotheek. Bestanden in de SD-hoofdmap worden ook getoond.
+- Video speelt optioneel geluid af via een bijbehorend mono WAV-bestand.
+- Pauze en hervatten bedienen video en geluid samen.
+- Volume is instelbaar op het videoscherm.
+- CYD Video Studio maakt nu MP4 met AAC-geluid en een bijpassend WAV-bestand voor de CYD.
+- SD-mappen maken voegt ook /Videos toe.
 
-Gebruik voor video een MP4 met avc1, gewone (niet-gefragmenteerde) sampletabellen en zonder B-frames. Andere H.264-profielen, grote video’s en HEVC worden niet ondersteund. Zie README voor een omzetvoorbeeld.
+Zet beide bestanden naast elkaar in /Videos met dezelfde naam, bijvoorbeeld film.mp4 en film.wav. De CYD gebruikt het WAV-bestand voor geluid. Zonder WAV speelt de video stil.
 
-[Webflash](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.7.0)
+[Webflash](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.8.0)
 
-Experimenteel voor ESP32-2432S028 2USB ST7789. Fysieke tests blijven nodig. Flashen vervangt de bestaande firmware.
+Experimenteel voor ESP32-2432S028 2USB ST7789. Fysiek afspelen en synchronisatie moeten nog op de CYD worden getest. Flashen vervangt de bestaande firmware.
