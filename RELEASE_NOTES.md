@@ -1,13 +1,12 @@
-# LumaOS-CYD v0.8.0 — Video met geluid
+# LumaOS-CYD v0.9.0 — MP3 in MP4
 
-- Video speelt optioneel geluid af via een bijbehorend mono WAV-bestand.
-- Pauze en hervatten bedienen video en geluid samen.
-- Volume is instelbaar op het videoscherm.
-- CYD Video Studio maakt nu MP4 met AAC-geluid en een bijpassend WAV-bestand voor de CYD.
-- SD-mappen maken voegt ook /Videos toe.
+- Eén MP4-bestand bevat H.264-video en MP3-geluid.
+- De CYD leest het MP3-spoor rechtstreeks uit de MP4.
+- Pauze, hervatten en volume blijven beschikbaar.
+- De nieuwe CYD Video Studio maakt het bestand automatisch.
 
-Zet beide bestanden naast elkaar in /Videos met dezelfde naam, bijvoorbeeld film.mp4 en film.wav. De CYD gebruikt het WAV-bestand voor geluid. Zonder WAV speelt de video stil.
+Gebruik de nieuwe converter en zet alleen de MP4 in /Videos. Oude WAV-bijbestanden zijn niet meer nodig. AAC-geluid wordt in deze versie niet afgespeeld.
 
-[Webflash](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.8.0)
+[Webflash](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.9.0)
 
-Experimenteel voor ESP32-2432S028 2USB ST7789. Fysiek afspelen en synchronisatie moeten nog op de CYD worden getest. Flashen vervangt de bestaande firmware.
+Experimenteel voor ESP32-2432S028 2USB ST7789. Fysieke weergave en synchronisatie moeten nog worden getest. Flashen vervangt de bestaande firmware.
