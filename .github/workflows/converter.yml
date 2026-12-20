@@ -1,5 +1,11 @@
 name: Publish CYD Video Studio
-on: workflow_dispatch
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'converter/**'
+      - '.github/workflows/converter.yml'
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -14,4 +20,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: gh release upload v0.8.0 Cyd-Video-Studio.exe --clobber --repo $env:GITHUB_REPOSITORY
+        run: gh release upload v0.9.0 Cyd-Video-Studio.exe --clobber --repo $env:GITHUB_REPOSITORY
