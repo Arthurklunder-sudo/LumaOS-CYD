@@ -21,7 +21,7 @@ class SmallVideo {
   uint64_t elapsed=0;
   uint32_t started=0;
   int lengthBytes=4,fw=0,fh=0;
-  bool gotFrame=false;
+  bool gotFrame=false,skipDisplay=false;
   bool readAt(uint32_t pos,void *dst,size_t n){
     return file && pos<=file.size() && n<=file.size()-pos && file.seek(pos) &&
       file.read((uint8_t*)dst,n)==n;
@@ -84,7 +84,7 @@ class SmallVideo {
   }
   static void onFrame(tinyh264::TinyH264Decoder<> &d,void *user){
     SmallVideo *v=(SmallVideo*)user;
-    if(d.width()>176 || d.height()>144 || !v->frame)return;
+    if(v->skipDisplay || d.width()>176 || d.height()>144 || !v->frame)return;
     if(d.toRGB565(v->frame,176*144)){v->fw=d.width();v->fh=d.height();v->gotFrame=true;}
   }
   bool fail(const char *msg){error=msg;playing=false;return false;}
@@ -155,6 +155,7 @@ public:
     sample=0;chunk=1;inChunk=0;mapIndex=0;timeIndex=0;timeLeft=0;delta=0;
     elapsed=0;started=millis();playing=true;finished=false;return true;
   }
+  void syncClock(){started=millis();}
   void pause(){
     if(playing)playing=false;
     else if(!finished && !error.length() && decoder){
@@ -165,7 +166,8 @@ public:
     if(!playing)return false;
     if(sample>=total){playing=false;finished=true;return true;}
     if((int32_t)(millis()-(started+(uint32_t)(elapsed*1000/scale)))<0)return false;
-    gotFrame=false;
+    int32_t late=(int32_t)(millis()-(started+(uint32_t)(elapsed*1000/scale)));
+    skipDisplay=late>180;gotFrame=false;
     if(!loadSample()){playing=false;return true;}
     return gotFrame || !playing;
   }
