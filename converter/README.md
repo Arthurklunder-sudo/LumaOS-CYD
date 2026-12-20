@@ -1,8 +1,8 @@
 # CYD Video Studio
 
-Standalone Windows x64 converter for LumaOS-CYD v0.8.0. Drag files into the window or select them with the file picker, choose an output folder and press Start conversie. Multiple files are processed sequentially. Existing files are kept.
+Standalone Windows x64 converter for LumaOS-CYD v0.9.0. Drag files into the window or select them with the file picker, choose an output folder and press Start conversie. Multiple files are processed sequentially. Existing files are kept.
 
-Output is MP4, H.264 Baseline, YUV420p, 176x144, 10 fps, one reference frame. With sound enabled it also creates an AAC track in the MP4 and a matching mono 22050 Hz PCM WAV for the CYD. Keep both files together. The picture is fitted with black bars when needed. Input support depends on the included FFmpeg build. Encrypted or damaged videos may not convert.
+Output is MP4, H.264 Baseline, YUV420p, 176x144, 10 fps, one reference frame. With sound enabled it embeds a mono 22050 Hz MP3 track in the MP4. Only one file is needed. The picture is fitted with black bars when needed. Input support depends on the included FFmpeg build. Encrypted or damaged videos may not convert.
 
 ## Build
 
