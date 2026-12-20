@@ -2,7 +2,7 @@
 
 Plasma-inspired firmware for ESP32-2432S028 2USB, ST7789.
 
-[Web flash 0.8.0](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.8.0) · [Releases](https://github.com/Arthurklunder-sudo/LumaOS-CYD/releases)
+[Web flash 0.9.0](https://arthurklunder-sudo.github.io/LumaOS-CYD/?v=0.9.0) · [Releases](https://github.com/Arthurklunder-sudo/LumaOS-CYD/releases)
 
 ## Apps
 
@@ -12,13 +12,13 @@ The desktop has four pages. Use the top-right button to cycle through them. Apps
 
 Put JPG/JPEG or uncompressed 24-bit BMP files in /Pictures, and MP4 files in /Videos. Both libraries also include matching files in the SD root. Open files in other folders using Bestanden. JPEG photos must be baseline JPEG. The viewer scales images to fit.
 
-The experimental video player supports non-fragmented avc1 MP4 with H.264 Baseline/CAVLC, up to 176x144 and one reference frame. For sound, place a mono 22050 Hz 16-bit PCM WAV file next to the MP4 with the same base name. The CYD plays the WAV alongside the video. CYD Video Studio creates both files automatically and also includes AAC audio in the MP4. Larger files and other profiles need conversion. For example, with FFmpeg:
+The experimental video player supports non-fragmented avc1 MP4 with H.264 Baseline/CAVLC, up to 176x144 and one reference frame. For sound, use an MP3 audio track inside the MP4, mono at 22050 Hz. CYD Video Studio creates a single MP4 automatically. AAC audio and separate WAV files are not used by this player. Larger files and other profiles need conversion. For example, with FFmpeg:
 
 ```sh
-ffmpeg -i input.mp4 -vf "scale=176:144:force_original_aspect_ratio=decrease,pad=176:144:(ow-iw)/2:(oh-ih)/2,setsar=1" -r 10 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -x264-params "ref=1:bframes=0:cabac=0" -an -movflags +faststart cyd.mp4
+ffmpeg -i input.mp4 -map 0:v:0 -map 0:a:0? -vf "scale=176:144:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=176:144:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=10" -c:v libx264 -profile:v baseline -level:v 1.1 -pix_fmt yuv420p -x264-params "ref=1:bframes=0:cabac=0" -c:a libmp3lame -ac 1 -ar 22050 -b:a 48k -movflags +faststart cyd.mp4
 ```
 
-Keep the MP4 and WAV together in /Videos. Pause and resume control both. Close music playback before opening media. The viewer stops music to free memory. TinyH264 is GPL-3.0 and is used for H.264 decoding. See https://github.com/pschatzmann/TinyH264 . TJpg_Decoder handles JPEG decoding. See https://github.com/Bodmer/TJpg_Decoder .
+Place the MP4 in /Videos. Pause and resume control both. Close music playback before opening media. The viewer stops music to free memory. TinyH264 is GPL-3.0 and is used for H.264 decoding. See https://github.com/pschatzmann/TinyH264 . TJpg_Decoder handles JPEG decoding. See https://github.com/Bodmer/TJpg_Decoder .
 
 ## Display and navigation
 
