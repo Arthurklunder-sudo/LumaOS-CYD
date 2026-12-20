@@ -98,7 +98,7 @@ namespace CydConverter {
       root.Controls.Add(grid);
       var header=new Panel {Dock=DockStyle.Fill};
       var title=LabelAt("CYD Video Studio",new Font("Segoe UI Semibold",24),Theme.Text,0,0);
-      var sub=LabelAt("H.264  ·  176 × 144  ·  10 fps  ·  CYD audio",new Font("Segoe UI",10),Theme.Muted,2,43);
+      var sub=LabelAt("H.264  ·  MP3  ·  176 × 144  ·  10 fps",new Font("Segoe UI",10),Theme.Muted,2,43);
       header.Controls.Add(title);header.Controls.Add(sub);
       var licenses=new LinkLabel {Text="Licenties",AutoSize=true,ForeColor=Theme.Accent,LinkColor=Theme.Accent,Anchor=AnchorStyles.Top|AnchorStyles.Right};
       licenses.Location=new Point(header.Width-75,14);
@@ -237,7 +237,7 @@ namespace CydConverter {
     static string UniqueOutput(string input,string dest) {
       string stem=Path.GetFileNameWithoutExtension(input)+"_CYD";
       string p=Path.Combine(dest,stem+".mp4");int i=2;
-      while(File.Exists(p) || File.Exists(Path.ChangeExtension(p,".wav")))p=Path.Combine(dest,stem+"_"+(i++)+".mp4");
+      while(File.Exists(p))p=Path.Combine(dest,stem+"_"+(i++)+".mp4");
       return p;
     }
     void Start() {
@@ -253,40 +253,26 @@ namespace CydConverter {
       cancel=true;UpdateState("Conversie wordt gestopt...");
       lock(processLock){try{if(current!=null && !current.HasExited)current.Kill();}catch{}}
     }
-    void MakeWave(string exe,string input,string output) {
-      var info=new ProcessStartInfo(exe,"-hide_banner -loglevel error -nostdin -y -i "+Quote(input)+
-        " -map 0:a:0 -vn -af aresample=async=1:first_pts=0 -ac 1 -ar 22050 -c:a pcm_s16le "+Quote(output));
-      info.UseShellExecute=false;info.CreateNoWindow=true;info.RedirectStandardError=true;
-      using(var p=new Process()){
-        p.StartInfo=info;
-        lock(processLock){if(cancel)throw new OperationCanceledException();p.Start();current=p;}
-        string err=p.StandardError.ReadToEnd();p.WaitForExit();
-        lock(processLock){current=null;}
-        if(cancel)throw new OperationCanceledException();
-        if(p.ExitCode!=0 || !File.Exists(output))throw new Exception("Geluid omzetten mislukt. "+err);
-      }
-    }
     void ConvertQueue(string exe,List<Job> queue,string dest,bool withAudio) {
       int done=0,failed=0;
       foreach(Job j in queue) {
         if(cancel)break;
-        string partial=null,partialWav=null,movedWav=null;
+        string partial=null;
         try {
           string dir=String.IsNullOrEmpty(dest)?Path.GetDirectoryName(j.Input):dest;
           Directory.CreateDirectory(dir);string target=UniqueOutput(j.Input,dir);
           partial=Path.Combine(dir,Guid.NewGuid().ToString("N")+".partial.mp4");
           string filter="scale=176:144:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=176:144:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=10";
           var info=new ProcessStartInfo(exe,"-hide_banner -nostdin -y -i "+Quote(j.Input)+
-            " -map 0:v:0 "+(withAudio?"-map 0:a:0? -c:a aac -ac 1 -ar 22050 -b:a 48k ":"-an ")+"-sn -dn -vf "+Quote(filter)+
+            " -map 0:v:0 "+(withAudio?"-map 0:a:0? -c:a libmp3lame -ac 1 -ar 22050 -b:a 48k ":"-an ")+"-sn -dn -vf "+Quote(filter)+
             " -c:v libx264 -profile:v baseline -level:v 1.1 -pix_fmt yuv420p -x264-params ref=1:bframes=0:cabac=0:keyint=20"+
             " -preset veryfast -crf 26 -movflags +faststart -tag:v avc1 -progress pipe:1 -nostats "+Quote(partial));
           info.UseShellExecute=false;info.CreateNoWindow=true;info.RedirectStandardOutput=true;info.RedirectStandardError=true;
-          double duration=0;string lastError="";bool hasAudio=false;
+          double duration=0;string lastError="";
           using(var p=new Process()) {
             p.StartInfo=info;
             p.ErrorDataReceived+=(s,e)=>{
               if(e.Data==null)return;
-              if(Regex.IsMatch(e.Data,@"Stream #.*Audio:"))hasAudio=true;
               Match m=Regex.Match(e.Data,@"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)");
               if(m.Success){double h,mi,sec;if(Double.TryParse(m.Groups[1].Value,out h)&&Double.TryParse(m.Groups[2].Value,out mi)&&Double.TryParse(m.Groups[3].Value,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out sec))duration=h*3600+mi*60+sec;}
               if(e.Data.Trim().Length>0)lastError=e.Data.Trim();
@@ -307,20 +293,11 @@ namespace CydConverter {
             if(cancel)throw new OperationCanceledException();
             if(p.ExitCode!=0 || !File.Exists(partial))throw new Exception("Geen bruikbaar videobeeld of conversiefout. "+lastError);
           }
-          if(withAudio && hasAudio) {
-            partialWav=Path.ChangeExtension(partial,".wav");
-            Ui(()=>{j.Row.SubItems[1].Text="Geluid maken";UpdateState("Geluid voor CYD maken...");});
-            MakeWave(exe,partial,partialWav);
-            string wavTarget=Path.ChangeExtension(target,".wav");
-            File.Move(partialWav,wavTarget);partialWav=null;movedWav=wavTarget;
-          }
-          File.Move(partial,target);partial=null;movedWav=null;done++;
+          File.Move(partial,target);partial=null;done++;
           string final=target;
           Ui(()=>{j.Status="Klaar";j.Output=final;j.Row.SubItems[1].Text=j.Status;j.Row.SubItems[2].Text=Path.GetFileName(final);progress.Value=100;percent.Text="100%";});
         } catch(Exception ex) {
           if(partial!=null){try{File.Delete(partial);}catch{}}
-          if(partialWav!=null){try{File.Delete(partialWav);}catch{}}
-          if(movedWav!=null){try{File.Delete(movedWav);}catch{}}
           bool stopped=cancel || ex is OperationCanceledException;
           if(!stopped)failed++;
           string msg=stopped?"Geannuleerd":"Mislukt";
